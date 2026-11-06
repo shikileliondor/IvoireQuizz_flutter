@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/audio/app_audio_controller.dart';
 import 'core/notifications/push_notifications.dart';
+import 'core/links/auth_app_links.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 
@@ -35,11 +36,33 @@ final ValueNotifier<double> appTextScale = ValueNotifier<double>(1.0);
 final ValueNotifier<bool> appHighContrast = ValueNotifier<bool>(false);
 final ValueNotifier<bool> appReduceMotion = ValueNotifier<bool>(false);
 
-class IvoireQuizApp extends ConsumerWidget {
+class IvoireQuizApp extends ConsumerStatefulWidget {
   const IvoireQuizApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<IvoireQuizApp> createState() => _IvoireQuizAppState();
+}
+
+class _IvoireQuizAppState extends ConsumerState<IvoireQuizApp> {
+  bool _linksStarted = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_linksStarted) {
+      _linksStarted = true;
+      unawaited(authAppLinks.start(ref.read(routerProvider)));
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(authAppLinks.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return ValueListenableBuilder<double>(
       valueListenable: appTextScale,
       builder: (context, scale, _) => ValueListenableBuilder<bool>(

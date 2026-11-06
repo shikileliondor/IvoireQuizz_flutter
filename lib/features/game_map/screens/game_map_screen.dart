@@ -280,13 +280,8 @@ class _TopBar extends ConsumerWidget {
               const SizedBox(width: 8),
               _Stat(
                   icon: Icons.monetization_on_rounded,
-                  value: '${stats.coins ?? 0}',
-                  color: const Color(0xFFE3A500)),
-              const SizedBox(width: 8),
-              _Stat(
-                  icon: Icons.diamond_rounded,
-                  value: '${stats.gems ?? 0}',
-                  color: const Color(0xFF38A5F8)),
+                  value: '${stats.coins ?? user?.coins ?? 0}',
+                  color: AppColors.coin),
             ]),
           ),
         ),

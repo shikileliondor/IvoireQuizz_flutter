@@ -196,7 +196,16 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
       if (!sheetContext.mounted) return null;
       return <String, dynamic>{
         'session_id': sessionId,
-        'level': level,
+        'runtime': response.data,
+        'level': <String, dynamic>{
+          ...level,
+          if (session is Map && session['seconds_per_question'] != null)
+            'seconds_per_question': session['seconds_per_question'],
+          if (session is Map && session['coins_balance'] != null)
+            'coins_balance': session['coins_balance'],
+          if (session is Map && session['helpers'] != null)
+            'helpers': session['helpers'],
+        },
         'questions': questions,
       };
     } on DioException catch (error) {

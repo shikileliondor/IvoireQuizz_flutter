@@ -26,7 +26,7 @@ class AuthApi {
   }
 
   Future<({String token, User user})> register({
-    required String name,
+    required String pseudo,
     required String email,
     required String password,
     required String passwordConfirmation,
@@ -34,7 +34,8 @@ class AuthApi {
     final res = await _client.post<Map<String, dynamic>>(
       '/auth/register',
       data: {
-        'name': name,
+        'pseudo': pseudo,
+        'name': pseudo,
         'email': email,
         'password': password,
         'password_confirmation': passwordConfirmation,
@@ -77,6 +78,31 @@ class AuthApi {
   Future<void> logout() async {
     await _client.post<void>('/auth/logout');
   }
+
+  Future<void> resendVerificationEmail(String email) => _client.post<void>(
+        '/v1/auth/email/verification-notification',
+        data: <String, String>{'email': email},
+      );
+
+  Future<void> forgotPassword(String email) => _client.post<void>(
+        '/v1/auth/forgot-password',
+        data: <String, String>{'email': email},
+      );
+
+  Future<void> resetPassword({
+    required String email,
+    required String token,
+    required String password,
+  }) =>
+      _client.post<void>(
+        '/v1/auth/reset-password',
+        data: <String, String>{
+          'email': email,
+          'token': token,
+          'password': password,
+          'password_confirmation': password,
+        },
+      );
 }
 
 final authApiProvider = Provider<AuthApi>(

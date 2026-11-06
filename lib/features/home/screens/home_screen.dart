@@ -9,9 +9,12 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/config/api_config.dart';
+import '../../../core/format/compact_count.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/user/player_name.dart';
 import '../../quiz/screens/quiz_screen.dart' show activeQuizDraftNotifier;
 import '../../quiz/utils/logo_mode.dart';
+import '../utils/dashboard_counters.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -27,6 +30,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Map<String, dynamic>? _lastSession;
   Map<String, dynamic>? _activeDraft;
   Map<String, dynamic>? _user;
+  int _totalStars = 0;
   bool _isLoading = true;
   bool _loadingCategories = true;
   bool _loadingSession = true;
@@ -35,13 +39,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    savedPseudoNotifier.addListener(_onPseudoSaved);
     _loadData();
   }
 
   @override
   void dispose() {
+    savedPseudoNotifier.removeListener(_onPseudoSaved);
     _loadDataFuture = null;
     super.dispose();
+  }
+
+  /// L'accueil reste en mémoire : on reprend le pseudo modifié dans le profil.
+  void _onPseudoSaved() {
+    final String? pseudo = savedPseudoNotifier.value;
+    if (pseudo == null || !mounted) return;
+    setState(() => _user = <String, dynamic>{...?_user, 'pseudo': pseudo});
+    _saveHomeCache();
   }
 
   Future<void> _loadData() {
@@ -89,6 +103,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _categories = <Map<String, dynamic>>[];
           _lastSession = null;
           _user = null;
+          _totalStars = (data['total_stars'] as num?)?.toInt() ?? 0;
 
           final rawCategories = data['categories'];
           if (rawCategories is List) {
@@ -170,7 +185,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       });
 
       await _saveHomeCache();
-      await _loadLastSession(dio);
+      await Future.wait<void>(<Future<void>>[
+        _loadCampaignStars(dio),
+        _loadLastSession(dio),
+      ]);
     } on DioException catch (e) {
       debugPrint('API ERROR: $e');
       if (e.response?.statusCode == 401) {
@@ -223,6 +241,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
+  Future<void> _loadCampaignStars(Dio dio) async {
+    try {
+      final response = await dio.get<dynamic>('/v1/game/map');
+      final stars = totalCampaignStars(response.data);
+      if (!mounted) return;
+
+      setState(() => _totalStars = stars);
+      await _saveHomeCache();
+    } catch (e) {
+      // Le cache reste affiché si la progression campagne est indisponible.
+      debugPrint('CAMPAIGN STARS API ERROR: $e');
+    }
+  }
+
   Future<void> _saveHomeCache() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -231,6 +263,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         'user': _user,
         'categories': _categories,
         'last_session': _lastSession,
+        'total_stars': _totalStars,
       }),
     );
   }
@@ -391,78 +424,119 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildHeader() {
-    final String fullName =
-        (_user?['name'] as String?)?.trim().isNotEmpty == true
-            ? (_user?['name'] as String)
-            : 'Kouassi Yao';
-    final String firstName = fullName.split(RegExp(r'\s+')).first;
+    final String displayName = playerDisplayName(_user);
     final int score = (_user?['total_score'] as num?)?.toInt() ?? 0;
+    final int coins = (_user?['coins'] as num?)?.toInt() ?? 0;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Container(
-                width: 46,
-                height: 46,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF77F00),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  _getInitials(fullName),
-                  style: GoogleFonts.nunito(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'Bonjour, $firstName !',
-                    style: GoogleFonts.nunito(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFD700),
-              borderRadius: const BorderRadius.all(Radius.circular(20)),
+            width: 46,
+            height: 46,
+            decoration: const BoxDecoration(
+              color: Color(0xFFF77F00),
+              shape: BoxShape.circle,
             ),
-            child: Row(
+            alignment: Alignment.center,
+            child: Text(
+              _getInitials(displayName),
+              style: GoogleFonts.nunito(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          // Le nom prend la place restante : les pastilles restent entières.
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(
-                  '⭐',
-                  style: GoogleFonts.nunito(fontSize: 14),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '$score pts',
+                  'Bonjour,',
                   style: GoogleFonts.nunito(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF1A1A2E),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textGray,
+                  ),
+                ),
+                Text(
+                  displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.nunito(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textDark,
                   ),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: 8),
+          _buildBalanceChip(
+            icon: Icons.emoji_events_rounded,
+            value: compactCount(score),
+            semanticLabel: '$score points',
+            background: AppColors.pointBackground,
+            foreground: AppColors.point,
+          ),
+          const SizedBox(width: 6),
+          _buildBalanceChip(
+            icon: Icons.star_rounded,
+            value: compactCount(_totalStars),
+            semanticLabel: '$_totalStars étoiles',
+            background: AppColors.starBackground,
+            foreground: AppColors.star,
+          ),
+          const SizedBox(width: 6),
+          _buildBalanceChip(
+            icon: Icons.monetization_on_rounded,
+            value: compactCount(coins),
+            semanticLabel: '$coins pièces',
+            background: AppColors.coinBackground,
+            foreground: AppColors.coin,
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildBalanceChip({
+    required IconData icon,
+    required String value,
+    required String semanticLabel,
+    required Color background,
+    required Color foreground,
+  }) {
+    return Semantics(
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 17, color: foreground),
+            const SizedBox(width: 4),
+            Text(
+              value,
+              style: GoogleFonts.nunito(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: foreground,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -484,20 +558,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: _buildModeButton(
-                  label: 'Mode mixte',
-                  icon: Icons.shuffle_rounded,
-                  mode: 'mixed',
+                  label: 'Mode Chrono',
+                  icon: Icons.timer_rounded,
+                  mode: 'chrono',
                 ),
               ),
             ],
           ),
-          if (_selectedMode == 'mixed') ...<Widget>[
+          if (_selectedMode == 'chrono') ...<Widget>[
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
               height: 56,
               child: ElevatedButton(
-                onPressed: () => context.push('/quiz/null/mixed'),
+                onPressed: () => context.push('/quiz/null/chrono'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFF77F00),
                   foregroundColor: Colors.white,
@@ -509,10 +583,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
-                    const Icon(Icons.shuffle_rounded, color: Colors.white),
+                    const Icon(Icons.timer_rounded, color: Colors.white),
                     const SizedBox(width: 8),
                     Text(
-                      'Lancer le mode mixte',
+                      'Lancer le mode Chrono',
                       style: GoogleFonts.nunito(
                         fontWeight: FontWeight.w700,
                         color: Colors.white,

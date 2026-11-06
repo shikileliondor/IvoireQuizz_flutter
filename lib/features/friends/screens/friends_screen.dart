@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/config/api_config.dart';
+import '../../../core/user/player_name.dart';
+import '../widgets/join_challenge_dialog.dart';
 
 const _orange = Color(0xFFF77F00);
 const _textDark = Color(0xFF1A1A2E);
@@ -203,19 +205,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
     return -1;
   }
 
-  String _extractName(Map<String, dynamic> map) {
-    for (final String key in <String>[
-      'name',
-      'username',
-      'full_name',
-      'display_name',
-    ]) {
-      final String? value = map[key]?.toString().trim();
-      if (value != null && value.isNotEmpty) return value;
-    }
-
-    return 'Ami';
-  }
+  String _extractName(Map<String, dynamic> map) =>
+      playerDisplayName(map, fallback: 'Ami');
 
   Future<bool> _addFriend(String friendCode) async {
     final code = friendCode.trim().toUpperCase();
@@ -339,29 +330,9 @@ class _FriendsScreenState extends State<FriendsScreen> {
   }
 
   Future<void> _showJoinChallengeDialog() async {
-    final controller = TextEditingController();
-    final code = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-              title: const Text('Rejoindre un défi'),
-              content: TextField(
-                  controller: controller,
-                  textCapitalization: TextCapitalization.characters,
-                  maxLength: 8,
-                  decoration: const InputDecoration(labelText: 'Code du défi')),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('Annuler')),
-                FilledButton(
-                    onPressed: () => Navigator.pop(
-                        dialogContext, controller.text.trim().toUpperCase()),
-                    child: const Text('Jouer'))
-              ],
-            ));
-    controller.dispose();
+    final code = await showJoinChallengeDialog(context);
     if (code == null || code.isEmpty || !mounted) return;
-    context.push('/challenge/$code');
+    context.push('/challenge/${Uri.encodeComponent(code)}');
   }
 
   Future<void> _showAddFriendModal() async {

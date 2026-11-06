@@ -197,22 +197,40 @@ La ligne du joueur connecté est mise en avant (identifié via `GET /auth/me`).
 
 ## Profil
 
-[`profile_screen.dart`](../lib/features/profile/screens/profile_screen.dart) :
+[`profile_screen.dart`](../lib/features/profile/screens/profile_screen.dart).
+La page principale reste courte : chaque ligne ouvre une petite vue (feuille
+du bas) ou un écran dédié. Les briques communes (groupes, lignes, feuille,
+panneaux de réglages) sont dans
+[`profile_menu.dart`](../lib/features/profile/widgets/profile_menu.dart).
 
-- **En-tête** : initiales, nom, email masqué, niveau et code ami (copiable).
-- **Statistiques** (`GET /profile/stats`) et **progression par catégorie**.
-- **Historique des parties** → écran complet
-  ([`history_screen.dart`](../lib/features/profile/screens/history_screen.dart)).
-- **Badges et objectifs** (`GET /achievements`).
-- **Partager le jeu** : message d'invitation fourni par le serveur
-  (`GET /friends/invite`), ou message de secours avec le code ami. Si le menu
-  de partage échoue, le message est copié.
-- **Réglages d'affichage** : taille du texte (×1 à ×1,4), contraste renforcé,
-  réduire les animations.
-- **Réglages audio** : musique d'ambiance globale et effets sonores, activables
-  séparément. Les choix sont conservés après fermeture de l'application.
-- **Déconnexion** : `POST /auth/logout`, suppression du jeton, retour à
-  `/auth`.
+| Bloc | Contenu | Ouverture |
+|---|---|---|
+| En-tête | initiales, pseudo (crayon pour le modifier), niveau, code ami copiable | sur la page |
+| Statistiques | parties, meilleur score, réussite, score total (`GET /profile/stats`) | sur la page |
+| Ma progression | **Historique des parties** | écran [`history_screen.dart`](../lib/features/profile/screens/history_screen.dart) |
+| | **Badges et objectifs** (`GET /achievements`) | feuille |
+| | **Réussite par catégorie** | feuille |
+| Inviter | **Partager le jeu** : message fourni par `GET /friends/invite`, ou message de secours avec le code ami ; copié si le menu de partage échoue | menu de partage |
+| Réglages | **Son** : musique et effets sonores, conservés après fermeture | feuille |
+| | **Accessibilité** : taille du texte (×1 à ×1,4), contraste renforcé, réduire les animations | feuille |
+| | **Mon compte** : e-mail (masqué, bouton œil), pseudo, code ami, **Supprimer mon compte** → `/account/delete` | feuille |
+| Aide et informations | **Aide du jeu** | écran `/help` |
+| | **Informations légales** : confidentialité, conditions, mentions légales | feuille |
+| Bas de page | **Se déconnecter** : `POST /auth/logout`, suppression du jeton, retour à `/auth` | bouton |
 
-Les données facultatives (statistiques, historique, badges) se chargent
-séparément : si l'une échoue, le reste du profil s'affiche quand même.
+L'icône « ? » de l'en-tête ouvre aussi l'aide. Les données facultatives
+(statistiques, historique, badges) se chargent séparément : si l'une échoue,
+le reste du profil s'affiche quand même.
+
+## Aide du jeu
+
+[`help_screen.dart`](../lib/features/help/screens/help_screen.dart), route
+`/help`. En tête, « L'essentiel en 4 étapes », puis une rubrique repliable par
+thème (principe, modes, réponses, points et étoiles, pièces et aides,
+Campagne, amis et défis, classement, reprise et hors ligne, profil) et les
+questions fréquentes. Un lien « Contacter le support » apparaît si
+`SUPPORT_EMAIL` est fourni à la compilation.
+
+Le texte est dans
+[`help_content.dart`](../lib/features/help/models/help_content.dart) et décrit
+ce que l'app affiche : **le mettre à jour quand une règle ou un écran change**.

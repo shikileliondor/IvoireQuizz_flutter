@@ -1,3 +1,5 @@
+import '../../../core/user/player_name.dart';
+
 class LeaguePlayer {
   final int rank;
   final String name;
@@ -14,7 +16,10 @@ class LeaguePlayer {
   factory LeaguePlayer.fromJson(Map<String, dynamic> json) {
     return LeaguePlayer(
       rank: (json['rank'] as num?)?.toInt() ?? 0,
-      name: json['name']?.toString() ?? json['user']?['name']?.toString() ?? 'Joueur',
+      name: playerDisplayName(
+        json,
+        fallback: playerDisplayName(json['user'] is Map ? json['user'] as Map : null),
+      ),
       xp: (json['xp'] as num?)?.toInt() ??
           (json['season_xp'] as num?)?.toInt() ?? 0,
       isCurrentUser: json['is_current_user'] == true,

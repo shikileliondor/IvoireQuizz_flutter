@@ -6,12 +6,11 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../core/audio/app_audio_controller.dart';
 import '../../../core/config/api_config.dart';
 import '../../../core/notifications/push_notifications.dart';
-import '../../../main.dart' show appTextScale, appHighContrast, appReduceMotion;
+import '../../../core/user/player_name.dart';
+import '../widgets/profile_menu.dart';
 
 const _orange = Color(0xFFF77F00);
 const _textDark = Color(0xFF1A1A2E);
@@ -35,131 +34,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   List<Map<String, dynamic>> _objectives = [];
   bool _isLoading = true;
   bool _isLoggingOut = false;
-  bool _accessibilityExpanded = false;
-  bool _showEmail = false;
+  bool _isResendingVerification = false;
   Future<void>? _loadDataFuture;
   static const _storage = FlutterSecureStorage();
-
-  Widget _accessibilitySettings() {
-    return ValueListenableBuilder<double>(
-      valueListenable: appTextScale,
-      builder: (context, scale, _) => ValueListenableBuilder<bool>(
-        valueListenable: appHighContrast,
-        builder: (context, contrast, _) => ValueListenableBuilder<bool>(
-          valueListenable: appReduceMotion,
-          builder: (context, reduceMotion, _) => Card(
-            margin: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: Theme(
-              data:
-                  Theme.of(context).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                initiallyExpanded: _accessibilityExpanded,
-                onExpansionChanged: (expanded) =>
-                    setState(() => _accessibilityExpanded = expanded),
-                leading: const Icon(Icons.accessibility_new, color: _orange),
-                title: Text('Accessibilité',
-                    style: GoogleFonts.nunito(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16,
-                      color: _textDark,
-                    )),
-                subtitle: const Text('Réglages d’affichage'),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: Column(children: [
-                      Row(children: [
-                        const Icon(Icons.text_fields),
-                        Expanded(
-                            child: Slider(
-                          semanticFormatterCallback: (v) =>
-                              'Taille du texte ${v.toStringAsFixed(1)}',
-                          min: 1,
-                          max: 1.4,
-                          divisions: 4,
-                          value: scale,
-                          onChanged: (v) async {
-                            appTextScale.value = v;
-                            final p = await SharedPreferences.getInstance();
-                            await p.setDouble('accessibility_text_scale', v);
-                          },
-                        )),
-                      ]),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        secondary: const Icon(Icons.contrast),
-                        title: const Text('Contraste renforcé'),
-                        value: contrast,
-                        onChanged: (v) async {
-                          appHighContrast.value = v;
-                          final p = await SharedPreferences.getInstance();
-                          await p.setBool('accessibility_high_contrast', v);
-                        },
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        secondary: const Icon(Icons.motion_photos_off_outlined),
-                        title: const Text('Réduire les animations'),
-                        value: reduceMotion,
-                        onChanged: (v) async {
-                          appReduceMotion.value = v;
-                          final p = await SharedPreferences.getInstance();
-                          await p.setBool('accessibility_reduce_motion', v);
-                        },
-                      ),
-                    ]),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _audioSettings() {
-    final AppAudioController audio = AppAudioController.instance;
-    return AnimatedBuilder(
-      animation: audio,
-      builder: (context, _) => Card(
-        margin: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.volume_up_rounded, color: _orange),
-                title: Text(
-                  'Son',
-                  style: GoogleFonts.nunito(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                    color: _textDark,
-                  ),
-                ),
-                subtitle: const Text('Musique et effets du jeu'),
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.music_note_rounded),
-                title: const Text('Musique'),
-                subtitle: const Text('Ambiance musicale dans toute l’app'),
-                value: audio.musicEnabled,
-                onChanged: audio.setMusicEnabled,
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.sports_esports_rounded),
-                title: const Text('Effets sonores'),
-                subtitle: const Text('Réponses, victoire et défaite'),
-                value: audio.effectsEnabled,
-                onChanged: audio.setEffectsEnabled,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   @override
   void initState() {
@@ -319,6 +196,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _resendVerification() async {
+    final email = _user?['email']?.toString().trim() ?? '';
+    if (email.isEmpty || _isResendingVerification) return;
+    setState(() => _isResendingVerification = true);
+    try {
+      await ApiConfig.createDio().post<void>(
+        '/v1/auth/email/verification-notification',
+        data: <String, String>{'email': email},
+      );
+    } catch (_) {
+      // Le même message est affiché quelle que soit l'issue.
+    } finally {
+      if (mounted) {
+        setState(() => _isResendingVerification = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Si cette adresse existe et reste à vérifier, un email sera envoyé.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   Future<String> _getInviteMessage() async {
     try {
       final token = await _storage.read(key: 'auth_token');
@@ -333,9 +235,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       debugPrint('Invitation API indisponible, partage de secours : $error');
     }
 
-    final name = _user?['name']?.toString().trim();
     final friendCode = _user?['friend_code']?.toString().trim();
-    final player = name == null || name.isEmpty ? 'Un joueur' : name;
+    final player = playerDisplayName(_user, fallback: 'Un joueur');
     final code =
         friendCode == null || friendCode.isEmpty || friendCode == '------'
             ? ''
@@ -366,6 +267,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _editPseudo() async {
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (_) => _PseudoDialog(
+        initial: _user?['pseudo']?.toString().trim() ?? '',
+        onSave: _savePseudo,
+      ),
+    );
+    if (saved == null || !mounted) return;
+
+    savedPseudoNotifier.value = saved;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Pseudo mis à jour : $saved')),
+    );
+  }
+
+  /// Enregistre le pseudo via l'API. Renvoie `null` si tout va bien,
+  /// sinon le message d'erreur à afficher sous le champ.
+  Future<String?> _savePseudo(String pseudo) async {
+    try {
+      final token = await _storage.read(key: 'auth_token');
+      final response = await ApiConfig.createDio(authToken: token)
+          .put<dynamic>('/v1/me', data: {'pseudo': pseudo});
+      final dynamic envelope = response.data;
+      final dynamic data = envelope is Map ? envelope['data'] : null;
+      final dynamic rawUser =
+          data is Map && data['user'] is Map ? data['user'] : data;
+      if (mounted) {
+        setState(() {
+          _user = {
+            ...?_user,
+            if (rawUser is Map) ...Map<String, dynamic>.from(rawUser),
+            'pseudo': rawUser is Map && rawUser['pseudo'] != null
+                ? rawUser['pseudo'].toString()
+                : pseudo,
+          };
+        });
+      }
+      return null;
+    } on DioException catch (e) {
+      final dynamic body = e.response?.data;
+      if (body is Map) {
+        final dynamic errors = body['errors'];
+        if (errors is Map && errors['pseudo'] is List) {
+          final List<dynamic> messages = errors['pseudo'] as List;
+          if (messages.isNotEmpty) return messages.first.toString();
+        }
+        final dynamic message = body['message'];
+        if (message is String && message.trim().isNotEmpty) return message;
+      }
+      return 'Impossible d’enregistrer le pseudo. Vérifie ta connexion.';
+    }
+  }
+
   String _getInitials(String name) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return 'J';
@@ -377,16 +332,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     return trimmed.substring(0, trimmed.length >= 2 ? 2 : 1).toUpperCase();
-  }
-
-  String _maskedEmail(String email) {
-    final parts = email.split('@');
-    if (parts.length != 2 || parts.first.isEmpty) return email;
-    final local = parts.first;
-    final visibleLength = local.length < 2 ? 1 : 2;
-    final hidden =
-        List<String>.filled(local.length - visibleLength, '•').join();
-    return '${local.substring(0, visibleLength)}$hidden@${parts.last}';
   }
 
   double _number(dynamic value, {double fallback = 0}) {
@@ -406,7 +351,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     }
 
-    final name = (_user?['name'] ?? 'Joueur').toString();
+    final name = playerDisplayName(_user);
     final email =
         (_user?['email'] ?? 'Adresse e-mail non renseignée').toString();
     final friendCode = (_user?['friend_code'] ?? '------').toString();
@@ -430,15 +375,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildPageHeading(),
-                _buildHeader(name, email, friendCode, level),
+                if (_user?['email_verified_at'] == null)
+                  _buildUnverifiedEmailBanner(),
+                _buildHeader(name, friendCode, level),
                 _buildStatsSection(
                     gamesPlayed, bestScore, successRate, totalScore),
-                const SizedBox(height: 12),
-                _buildProfileActions(friendCode),
-                _buildProgressSections(categoryStats),
-                _audioSettings(),
-                _accessibilitySettings(),
-                const SizedBox(height: 10),
+                _buildProgressGroup(categoryStats),
+                _buildInviteGroup(friendCode),
+                _buildSettingsGroup(name, email, friendCode),
+                _buildHelpGroup(),
+                const SizedBox(height: 24),
                 _buildLogoutButton(),
                 const SizedBox(height: 24),
               ],
@@ -450,7 +396,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildPageHeading() => Padding(
-        padding: const EdgeInsets.fromLTRB(22, 20, 18, 4),
+        padding: const EdgeInsets.fromLTRB(22, 20, 10, 4),
         child: Row(
           children: [
             Expanded(
@@ -461,6 +407,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       color: _textDark)),
             ),
             IconButton(
+              tooltip: 'Aide du jeu',
+              onPressed: () => context.push('/help'),
+              icon: const Icon(Icons.help_outline_rounded, color: _orange),
+            ),
+            IconButton(
               tooltip: 'Actualiser le profil',
               onPressed: _isLoading ? null : _loadData,
               icon: const Icon(Icons.refresh_rounded, color: _orange),
@@ -469,126 +420,161 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       );
 
-  Widget _buildProfileActions(String friendCode) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Column(
-          children: [
-            _profileAction(
-              icon: Icons.history_rounded,
-              title: 'Historique des parties',
-              subtitle: '${_recentSessions.length} parties récentes',
-              onTap: () => context.push('/history', extra: _recentSessions),
+  Widget _buildUnverifiedEmailBanner() => Container(
+        key: const Key('email-unverified-banner'),
+        margin: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF3E8),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _orange),
+        ),
+        child: Row(
+          children: <Widget>[
+            const Icon(Icons.mark_email_unread_outlined, color: _orange),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text('Votre adresse email n’est pas encore vérifiée.'),
             ),
-            _profileAction(
-              icon: Icons.emoji_events_outlined,
-              title: 'Badges et objectifs',
-              subtitle:
-                  '${_badges.length} badges · ${_objectives.length} objectifs',
-              onTap: () => _showProfileSection(
-                'Badges et objectifs',
-                _buildHistoryAndAchievements(),
-              ),
-            ),
-            _profileAction(
-              icon: Icons.share_rounded,
-              title: 'Partager le jeu',
-              subtitle: friendCode == '------'
-                  ? 'Appuie ici puis choisis WhatsApp'
-                  : 'WhatsApp · Code ami : $friendCode',
-              onTap: _shareInviteMessage,
+            TextButton(
+              onPressed: _isResendingVerification ? null : _resendVerification,
+              child: Text(_isResendingVerification ? 'Envoi…' : 'Renvoyer'),
             ),
           ],
         ),
       );
 
-  Widget _profileAction({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-    Widget? trailing,
-  }) =>
-      Card(
-        margin: const EdgeInsets.only(bottom: 9),
-        elevation: 0,
-        color: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(15),
-          side: const BorderSide(color: _neutral),
-        ),
-        child: ListTile(
-          onTap: onTap,
-          leading: CircleAvatar(
-            radius: 18,
-            backgroundColor: const Color(0xFFFFF3E8),
-            child: Icon(icon, size: 19, color: _orange),
-          ),
-          title: Text(title,
-              style: GoogleFonts.nunito(
-                  fontWeight: FontWeight.w800, color: _textDark)),
-          subtitle: Text(subtitle,
-              style: GoogleFonts.nunito(fontSize: 12, color: _textGray)),
-          trailing: trailing ?? const Icon(Icons.chevron_right_rounded),
-        ),
-      );
+  // ── Groupes de la page principale ─────────────────────────────
+  // La page reste courte : chaque ligne ouvre une petite vue (feuille du
+  // bas) ou un écran dédié.
 
-  void _showProfileSection(String title, Widget content) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: _neutral,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(title,
-                    style: GoogleFonts.nunito(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                        color: _textDark)),
-                const SizedBox(height: 12),
-                content,
-              ],
+  Widget _buildProgressGroup(List categoryStats) => ProfileMenuGroup(
+        title: 'Ma progression',
+        children: [
+          ProfileMenuTile(
+            icon: Icons.history_rounded,
+            title: 'Historique des parties',
+            subtitle: _recentSessions.isEmpty
+                ? 'Aucune partie pour l’instant'
+                : '${_recentSessions.length} parties récentes',
+            onTap: () => context.push('/history', extra: _recentSessions),
+          ),
+          ProfileMenuTile(
+            icon: Icons.emoji_events_outlined,
+            title: 'Badges et objectifs',
+            subtitle: _achievementsSummary(),
+            onTap: () => showProfileSheet<void>(
+              context,
+              title: 'Badges et objectifs',
+              child: _buildAchievements(),
             ),
           ),
-        ),
-      ),
-    );
+          ProfileMenuTile(
+            icon: Icons.insights_rounded,
+            title: 'Réussite par catégorie',
+            subtitle: categoryStats.isEmpty
+                ? 'Disponible après tes premières parties'
+                : '${categoryStats.length} catégories jouées',
+            onTap: () => showProfileSheet<void>(
+              context,
+              title: 'Réussite par catégorie',
+              subtitle: 'Part de bonnes réponses dans chaque thème',
+              child: _buildCategoryProgress(categoryStats),
+            ),
+          ),
+        ],
+      );
+
+  String _achievementsSummary() {
+    if (_badges.isEmpty && _objectives.isEmpty) {
+      return 'Débloque-les en jouant';
+    }
+    final unlocked = _badges.where((b) => b['unlocked'] == true).length;
+    return '$unlocked/${_badges.length} badges · '
+        '${_objectives.length} objectifs';
   }
 
-  Widget _buildProgressSections(List categoryStats) {
-    if (categoryStats.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-      child: _profileAction(
-        icon: Icons.insights_rounded,
-        title: 'Progression par catégorie',
-        subtitle: '${categoryStats.length} catégories',
-        onTap: () => _showProfileSection(
-          'Progression par catégorie',
-          _buildCategoryProgress(categoryStats),
-        ),
-      ),
-    );
-  }
+  Widget _buildInviteGroup(String friendCode) => ProfileMenuGroup(
+        title: 'Inviter',
+        children: [
+          ProfileMenuTile(
+            icon: Icons.share_rounded,
+            title: 'Partager le jeu',
+            subtitle: friendCode == '------'
+                ? 'Appuie ici puis choisis WhatsApp'
+                : 'WhatsApp · Code ami : $friendCode',
+            onTap: _shareInviteMessage,
+          ),
+        ],
+      );
+
+  Widget _buildSettingsGroup(String name, String email, String friendCode) =>
+      ProfileMenuGroup(
+        title: 'Réglages',
+        children: [
+          ProfileMenuTile(
+            icon: Icons.volume_up_rounded,
+            title: 'Son',
+            subtitle: 'Musique et effets sonores',
+            onTap: () => showProfileSheet<void>(
+              context,
+              title: 'Son',
+              child: const AudioSettingsPanel(),
+            ),
+          ),
+          ProfileMenuTile(
+            icon: Icons.accessibility_new_rounded,
+            title: 'Accessibilité',
+            subtitle: 'Taille du texte, contraste, animations',
+            onTap: () => showProfileSheet<void>(
+              context,
+              title: 'Accessibilité',
+              subtitle: 'Réglages d’affichage',
+              child: const AccessibilitySettingsPanel(),
+            ),
+          ),
+          ProfileMenuTile(
+            icon: Icons.manage_accounts_outlined,
+            title: 'Mon compte',
+            subtitle: 'E-mail, pseudo, code ami, suppression',
+            onTap: () => showProfileSheet<void>(
+              context,
+              title: 'Mon compte',
+              child: _AccountPanel(
+                email: email,
+                pseudo: name,
+                friendCode: friendCode,
+                onEditPseudo: _editPseudo,
+                onDeleteAccount: _isLoggingOut
+                    ? null
+                    : () => context.push('/account/delete'),
+              ),
+            ),
+          ),
+        ],
+      );
+
+  Widget _buildHelpGroup() => ProfileMenuGroup(
+        title: 'Aide et informations',
+        children: [
+          ProfileMenuTile(
+            icon: Icons.menu_book_rounded,
+            title: 'Aide du jeu',
+            subtitle: 'Règles, modes, pièces, Campagne, questions fréquentes',
+            onTap: () => context.push('/help'),
+          ),
+          ProfileMenuTile(
+            icon: Icons.gavel_rounded,
+            title: 'Informations légales',
+            subtitle: 'Confidentialité, conditions, mentions légales',
+            onTap: () => showProfileSheet<void>(
+              context,
+              title: 'Informations légales',
+              child: const LegalLinksPanel(),
+            ),
+          ),
+        ],
+      );
 
   Future<void> _copyFriendCode(String friendCode) async {
     await Clipboard.setData(ClipboardData(text: friendCode));
@@ -598,7 +584,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildHistoryAndAchievements() {
+  Widget _buildAchievements() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (_badges.isEmpty)
         const Text('Tes badges apparaîtront après tes premières parties.')
@@ -618,7 +604,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               );
             }).toList()),
       if (_objectives.isNotEmpty) ...[
-        const SizedBox(height: 8),
+        const SizedBox(height: 16),
+        Text('Objectifs',
+            style: GoogleFonts.nunito(
+                fontSize: 15, fontWeight: FontWeight.w900, color: _textDark)),
         ..._objectives.map((item) {
           final progress = _number(item['progress']);
           final target = _number(item['target'], fallback: 1).clamp(1, 1000);
@@ -637,7 +626,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ]);
   }
 
-  Widget _buildHeader(String name, String email, String friendCode, int level) {
+  Widget _buildHeader(String name, String friendCode, int level) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       child: Column(
@@ -653,11 +642,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          Text(name,
-              textAlign: TextAlign.center,
-              style: GoogleFonts.nunito(
-                  fontSize: 21, fontWeight: FontWeight.w900, color: _textDark)),
-          const SizedBox(height: 2),
           ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: MediaQuery.sizeOf(context).width - 72,
@@ -665,34 +649,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                // Équilibre le crayon pour garder le pseudo centré.
+                const SizedBox(width: 32),
                 Flexible(
-                  child: Text(
-                    _showEmail ? email : _maskedEmail(email),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.nunito(
-                      fontSize: 12,
-                      color: _textGray.withValues(alpha: .75),
-                    ),
-                  ),
+                  child: Text(name,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.nunito(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w900,
+                          color: _textDark)),
                 ),
                 IconButton(
-                  tooltip: _showEmail
-                      ? 'Masquer l’adresse e-mail'
-                      : 'Afficher l’adresse e-mail',
+                  tooltip: 'Modifier mon pseudo',
                   visualDensity: VisualDensity.compact,
                   constraints:
-                      const BoxConstraints.tightFor(width: 30, height: 30),
+                      const BoxConstraints.tightFor(width: 32, height: 32),
                   padding: EdgeInsets.zero,
-                  onPressed: () => setState(() => _showEmail = !_showEmail),
-                  icon: Icon(
-                    _showEmail
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    size: 16,
-                    color: _textGray,
-                  ),
+                  onPressed: _editPseudo,
+                  icon:
+                      const Icon(Icons.edit_outlined, size: 18, color: _orange),
                 ),
               ],
             ),
@@ -796,7 +773,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Widget _buildCategoryProgress(List categoryStats) {
     if (categoryStats.isEmpty) {
-      return const SizedBox.shrink();
+      return const Text(
+          'Joue quelques parties pour voir ta réussite dans chaque thème.');
     }
 
     return Column(
@@ -900,5 +878,219 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ),
     ).animate().fadeIn(duration: 400.ms, delay: 500.ms);
+  }
+}
+
+/// `ab••••@exemple.ci` : garde les deux premiers caractères avant l'arobase.
+String _maskedEmail(String email) {
+  final parts = email.split('@');
+  if (parts.length != 2 || parts.first.isEmpty) return email;
+  final local = parts.first;
+  final visibleLength = local.length < 2 ? 1 : 2;
+  final hidden = List<String>.filled(local.length - visibleLength, '•').join();
+  return '${local.substring(0, visibleLength)}$hidden@${parts.last}';
+}
+
+/// Petite vue « Mon compte » : informations personnelles masquées par défaut
+/// et suppression du compte, à l'écart de la page principale.
+class _AccountPanel extends StatefulWidget {
+  const _AccountPanel({
+    required this.email,
+    required this.pseudo,
+    required this.friendCode,
+    required this.onEditPseudo,
+    required this.onDeleteAccount,
+  });
+
+  final String email;
+  final String pseudo;
+  final String friendCode;
+  final VoidCallback onEditPseudo;
+  final VoidCallback? onDeleteAccount;
+
+  @override
+  State<_AccountPanel> createState() => _AccountPanelState();
+}
+
+class _AccountPanelState extends State<_AccountPanel> {
+  bool _showEmail = false;
+  bool _codeCopied = false;
+
+  Future<void> _copyCode() async {
+    await Clipboard.setData(ClipboardData(text: widget.friendCode));
+    if (!mounted) return;
+    // La feuille masque les SnackBar : la confirmation s'affiche sur la ligne.
+    setState(() => _codeCopied = true);
+  }
+
+  /// Ferme la feuille avant d'ouvrir la fenêtre ou l'écran suivant.
+  void _closeThen(VoidCallback action) {
+    Navigator.of(context).pop();
+    action();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasCode = widget.friendCode != '------';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.alternate_email_rounded),
+          title: const Text('Adresse e-mail'),
+          subtitle: Text(
+            _showEmail ? widget.email : _maskedEmail(widget.email),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: IconButton(
+            tooltip: _showEmail
+                ? 'Masquer l’adresse e-mail'
+                : 'Afficher l’adresse e-mail',
+            onPressed: () => setState(() => _showEmail = !_showEmail),
+            icon: Icon(
+              _showEmail
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+              color: _textGray,
+            ),
+          ),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.badge_outlined),
+          title: const Text('Pseudo'),
+          subtitle:
+              Text(widget.pseudo, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: const Icon(Icons.edit_outlined, color: _orange),
+          onTap: () => _closeThen(widget.onEditPseudo),
+        ),
+        if (hasCode)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.qr_code_rounded),
+            title: const Text('Code ami'),
+            subtitle: Text(_codeCopied
+                ? '${widget.friendCode} · copié'
+                : '${widget.friendCode} · touche pour copier'),
+            trailing: Icon(
+              _codeCopied ? Icons.check_rounded : Icons.copy_rounded,
+              color: _codeCopied ? Colors.green : _textGray,
+            ),
+            onTap: _copyCode,
+          ),
+        const Divider(height: 24),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          enabled: widget.onDeleteAccount != null,
+          leading: const Icon(Icons.delete_forever_outlined, color: _incorrect),
+          title: Text(
+            'Supprimer mon compte',
+            style: GoogleFonts.nunito(
+              fontWeight: FontWeight.w800,
+              color: _incorrect,
+            ),
+          ),
+          subtitle: const Text('Action immédiate et définitive'),
+          onTap: widget.onDeleteAccount == null
+              ? null
+              : () => _closeThen(widget.onDeleteAccount!),
+        ),
+      ],
+    );
+  }
+}
+
+/// Fenêtre « Modifier mon pseudo » : vérifie les règles localement, puis
+/// affiche sous le champ l'éventuelle erreur renvoyée par l'API.
+class _PseudoDialog extends StatefulWidget {
+  const _PseudoDialog({required this.initial, required this.onSave});
+
+  final String initial;
+  final Future<String?> Function(String pseudo) onSave;
+
+  @override
+  State<_PseudoDialog> createState() => _PseudoDialogState();
+}
+
+class _PseudoDialogState extends State<_PseudoDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initial);
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final pseudo = _controller.text.trim();
+    final localError = validatePseudo(pseudo);
+    if (localError != null) {
+      setState(() => _error = localError);
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final serverError = await widget.onSave(pseudo);
+    if (!mounted) return;
+    if (serverError == null) {
+      Navigator.of(context).pop(pseudo);
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _error = serverError;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Modifier mon pseudo',
+          style: GoogleFonts.nunito(
+              fontWeight: FontWeight.w900, color: _textDark)),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        enabled: !_saving,
+        maxLength: pseudoMaxLength,
+        inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        style: GoogleFonts.nunito(fontSize: 16, color: _textDark),
+        decoration: InputDecoration(
+          hintText: 'Ex. : Aya225',
+          helperText: '3 à 15 caractères : lettres, chiffres, _ ou -',
+          helperMaxLines: 2,
+          errorText: _error,
+          errorMaxLines: 3,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _submit,
+          style: FilledButton.styleFrom(backgroundColor: _orange),
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                      color: Colors.white, strokeWidth: 2),
+                )
+              : const Text('Enregistrer'),
+        ),
+      ],
+    );
   }
 }

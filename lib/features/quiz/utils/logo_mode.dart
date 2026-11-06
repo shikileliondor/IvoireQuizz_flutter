@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-/// Slug de la catégorie Logos renvoyé par l'API.
+/// Slug de la catégorie Logos renvoyé par l'API. Elle est toujours reconnue
+/// par ce slug, jamais par son id ni par son nom.
 const String logoCategorySlug = 'logos';
 
 const String logoLegalNotice =
-    'Les logos et marques présentés appartiennent à leurs propriétaires '
-    'respectifs. Ils sont affichés uniquement pour permettre leur '
-    'identification, dans un but éducatif et culturel. IvoireQuiz n’est '
-    'affilié à aucune de ces entreprises, ni soutenu ou sponsorisé par elles.';
+    'Les marques et logos présentés appartiennent à leurs propriétaires '
+    'respectifs et sont utilisés uniquement à des fins de quiz et '
+    'd’identification.';
 
 const ({Color bgColor, Color iconColor, IconData icon}) logoCategoryStyle = (
   bgColor: Color(0xFFE8F0FE),
@@ -17,69 +16,51 @@ const ({Color bgColor, Color iconColor, IconData icon}) logoCategoryStyle = (
   icon: Icons.storefront_rounded,
 );
 
-const String _noticeAcceptedKey = 'logos_notice_accepted';
-
 bool isLogoCategory(Map<String, dynamic> category) =>
     category['slug']?.toString() == logoCategorySlug;
+
+/// Vrai si un défi ou une question indique la catégorie Logos, sous la forme
+/// `category: {slug}` ou `category_slug`.
+bool hasLogoCategory(dynamic payload) {
+  if (payload is! Map) return false;
+  final dynamic category = payload['category'];
+  final dynamic slug =
+      category is Map ? category['slug'] : payload['category_slug'];
+  return slug?.toString() == logoCategorySlug;
+}
 
 /// Place les Logos en tête, l'accueil n'affichant que les premières
 /// catégories. La carte reste cachée tant qu'aucun logo n'est publié.
 List<Map<String, dynamic>> withLogosFirst(
     List<Map<String, dynamic>> categories) {
-  final logos = categories.where((category) =>
-      isLogoCategory(category) &&
-      ((category['questions_count'] as num?)?.toInt() ?? 0) > 0);
+  final logos = categories.where((category) {
+    if (!isLogoCategory(category)) return false;
+    final dynamic rawCount = category['questions_count'];
+    if (rawCount == null) return true;
+    final count =
+        rawCount is num ? rawCount.toInt() : int.tryParse(rawCount.toString());
+    return count == null || count > 0;
+  });
   return <Map<String, dynamic>>[
     ...logos,
     ...categories.where((category) => !isLogoCategory(category)),
   ];
 }
 
-/// Ouvre une catégorie du lancement rapide. La première entrée dans les
-/// Logos passe par la mention légale.
-Future<void> openQuickLaunchCategory(
+/// Ouvre une catégorie du lancement rapide. Pour les Logos, l'écran de
+/// présentation affiche la mention légale à chaque entrée.
+void openQuickLaunchCategory(
   BuildContext context,
   Map<String, dynamic> category,
   String mode,
-) async {
-  if (mode == 'mixed') {
-    context.push('/quiz/null/mixed');
+) {
+  if (mode == 'chrono') {
+    context.push('/quiz/null/chrono');
     return;
   }
   if (!isLogoCategory(category)) {
     context.push('/quiz/${category['id']}/$mode');
     return;
   }
-  if (!await _acceptLogoNotice(context) || !context.mounted) return;
   context.push('/quiz/${category['id']}/$mode?slug=$logoCategorySlug');
-}
-
-Future<bool> _acceptLogoNotice(BuildContext context) async {
-  final prefs = await SharedPreferences.getInstance();
-  if (prefs.getBool(_noticeAcceptedKey) ?? false) return true;
-  if (!context.mounted) return false;
-
-  final bool? accepted = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      icon: Icon(logoCategoryStyle.icon, color: logoCategoryStyle.iconColor),
-      title: const Text('Mode Logos'),
-      content: const Text(
-        '$logoLegalNotice\n\n'
-        'Pour demander le retrait d’un logo, écrivez-nous à l’adresse '
-        'indiquée sur la fiche de l’app dans le store.',
-      ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Annuler')),
-        FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('J’ai compris')),
-      ],
-    ),
-  );
-  if (accepted != true) return false;
-  await prefs.setBool(_noticeAcceptedKey, true);
-  return true;
 }

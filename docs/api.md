@@ -27,6 +27,7 @@ du serveur de production (octobre 2026).
 | POST | `/auth/logout` | Profil |
 | GET | `/auth/me` | Accueil, Classement |
 | GET | `/v1/me` | Profil |
+| PUT | `/v1/me` | Profil (modifier le pseudo) |
 | GET | `/categories` | Accueil |
 | GET | `/quiz/questions` | Quiz |
 | POST | `/sessions` | Quiz (fin de partie) |
@@ -55,7 +56,8 @@ du serveur de production (octobre 2026).
 
 ### `POST /auth/register`
 
-Envoi : `{ name, email, password, password_confirmation }`.
+Envoi : `{ pseudo, name, email, password, password_confirmation }`. L'app met
+le pseudo saisi dans `pseudo` et dans `name`.
 Succès attendu : **201**, jeton lu dans `data.token`.
 
 ### `POST /auth/login`
@@ -76,7 +78,19 @@ Sans corps. Le jeton local est supprimé quelle que soit la réponse.
 ### `GET /auth/me` et `GET /v1/me`
 
 L'utilisateur est lu dans `data.user`, ou directement dans `data`. Champs
-utilisés : `id`, `name`, `email`, `total_score`, `friend_code`, `level`.
+utilisés : `id`, `pseudo`, `name`, `email`, `total_score`, `friend_code`, `level`.
+
+### `PUT /v1/me`
+
+Envoi : `{ pseudo }`. Réponse : l'utilisateur mis à jour, au format de
+`GET /v1/me`. En `422`, l'app affiche `errors.pseudo[0]` sous le champ.
+
+### Pseudo
+
+Nom public des joueurs (accueil, profil, classement, amis) : 3 à 15
+caractères, lettres (accents compris), chiffres, `_` et `-`, sans espace, non
+unique. Partout, l'app affiche `pseudo`, sinon le premier mot de `name` ;
+jamais l'e-mail.
 
 ## Catégories et questions
 
@@ -197,7 +211,8 @@ ci-dessus.
 - `POST /friends/add` : `{ friend_code }`, code mis en majuscules par l'app.
 - `PUT /friends/{id}/accept` et `DELETE /friends/{id}` : sans corps.
 
-Noms lus dans `name`, `username`, `full_name` ou `display_name`.
+Nom affiché : `pseudo`, sinon le premier mot de `name`, `full_name`,
+`display_name` ou `username` (voir « Pseudo »).
 
 ## Classements
 

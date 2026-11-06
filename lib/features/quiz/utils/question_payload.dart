@@ -1,3 +1,5 @@
+import '../../../core/config/api_config.dart';
+
 List<dynamic> extractQuestionPayload(dynamic payload) {
   if (payload is List) return payload;
   if (payload is! Map) return const <dynamic>[];
@@ -37,10 +39,32 @@ int? parseDifficulty(dynamic value) {
 /// URL de l'image d'une question (un logo par exemple), ou `null` si elle
 /// n'en a pas ou si l'URL n'est pas une adresse web.
 String? questionImageUrl(Map<String, dynamic> question) {
-  final String url = question['image_url']?.toString().trim() ?? '';
+  final dynamic rawUrl = question['image_url'] ?? question['image'];
+  final String url = rawUrl?.toString().trim() ?? '';
   final Uri? uri = Uri.tryParse(url);
-  if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+  if (uri == null || url.isEmpty) {
     return null;
   }
-  return url;
+  if (uri.isScheme('http') || uri.isScheme('https')) return url;
+
+  // Le backend stocke `image` comme chemin Laravel (`storage/...`).
+  if (question['image'] != null && !uri.hasScheme) {
+    return Uri.parse('${ApiConfig.baseUrl}/').resolve(url).toString();
+  }
+  return null;
 }
+
+/// Une question déclarée comme image conserve sa zone visuelle même lorsque
+/// l'API n'a pas fourni d'URL exploitable, afin d'afficher un fallback clair.
+bool isImageQuestion(Map<String, dynamic> question) =>
+    question['type']?.toString().trim().toLowerCase() == 'image' ||
+    questionImageUrl(question) != null;
+
+Map<String, dynamic> quizQuestionQuery({
+  required String mode,
+  int? categoryId,
+}) =>
+    <String, dynamic>{
+      'mode': mode,
+      if (categoryId != null) 'category_id': categoryId.toString(),
+    };

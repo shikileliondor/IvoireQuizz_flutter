@@ -32,7 +32,7 @@ class AuthNotifier extends AsyncNotifier<User?> {
   }
 
   Future<void> register({
-    required String name,
+    required String pseudo,
     required String email,
     required String password,
     required String passwordConfirmation,
@@ -41,7 +41,7 @@ class AuthNotifier extends AsyncNotifier<User?> {
     state = await AsyncValue.guard(() async {
       final storage = ref.read(secureStorageProvider);
       final result = await ref.read(authApiProvider).register(
-            name: name,
+            pseudo: pseudo,
             email: email,
             password: password,
             passwordConfirmation: passwordConfirmation,

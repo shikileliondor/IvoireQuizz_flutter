@@ -11,6 +11,9 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../../core/config/api_config.dart';
 import '../../../core/notifications/push_notifications.dart';
+import '../../../core/user/player_name.dart';
+import '../../account/account_session.dart';
+import '../widgets/legal_consent_text.dart';
 
 class AuthScreen extends StatefulWidget {
   final bool showLogin;
@@ -54,6 +57,14 @@ class _AuthScreenState extends State<AuthScreen>
   }
 
   @override
+  void didUpdateWidget(AuthScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.showLogin != widget.showLogin) {
+      _tabController.index = widget.showLogin ? 1 : 0;
+    }
+  }
+
+  @override
   void dispose() {
     _tabController.dispose();
     _nameController.dispose();
@@ -83,6 +94,9 @@ class _AuthScreenState extends State<AuthScreen>
       'Configurez GOOGLE_WEB_CLIENT_ID avec l’ID client Web OAuth Google.';
 
   String _googlePlatformErrorMessage(PlatformException error) {
+    // Le message contient le code Google (« ApiException: 10 » = package ou
+    // SHA-1 non déclaré, 12500 = écran de consentement…). Muet en release.
+    debugPrint('[GoogleSignIn] ${error.code} : ${error.message}');
     if (error.code == 'sign_in_failed') {
       return 'Google Sign In a échoué. Vérifiez l’ID client Web OAuth, '
           'le nom du package Android et le SHA-1/SHA-256 configurés '
@@ -105,9 +119,10 @@ class _AuthScreenState extends State<AuthScreen>
       _errorMessage = null;
     });
 
-    if (_nameController.text.trim().isEmpty) {
+    final String? pseudoError = validatePseudo(_nameController.text);
+    if (pseudoError != null) {
       setState(() {
-        _errorMessage = 'Veuillez entrer votre nom';
+        _errorMessage = pseudoError;
         _isLoading = false;
       });
       return;
@@ -139,6 +154,7 @@ class _AuthScreenState extends State<AuthScreen>
       final response = await dio.post(
         '/auth/register',
         data: {
+          'pseudo': _nameController.text.trim(),
           'name': _nameController.text.trim(),
           'email': _registerEmailController.text.trim(),
           'password': _registerPasswordController.text,
@@ -149,6 +165,7 @@ class _AuthScreenState extends State<AuthScreen>
       if (response.statusCode == 201) {
         final token = response.data['data']['token'];
         await _storage.write(key: 'auth_token', value: token);
+        await AccountSession.saveAuthMethod(AuthMethod.password);
         unawaited(PushNotifications.registerDevice());
         if (mounted) context.go('/home');
       }
@@ -201,6 +218,7 @@ class _AuthScreenState extends State<AuthScreen>
       if (response.statusCode == 200) {
         final token = response.data['data']['token'];
         await _storage.write(key: 'auth_token', value: token);
+        await AccountSession.saveAuthMethod(AuthMethod.password);
         unawaited(PushNotifications.registerDevice());
         if (mounted) context.go('/home');
       }
@@ -277,6 +295,7 @@ class _AuthScreenState extends State<AuthScreen>
       }
 
       await _storage.write(key: 'auth_token', value: token);
+      await AccountSession.saveAuthMethod(AuthMethod.google);
       unawaited(PushNotifications.registerDevice());
       if (mounted) context.go('/home');
     } on DioException catch (e) {
@@ -418,16 +437,16 @@ class _AuthScreenState extends State<AuthScreen>
                     ),
                   ).animate().fadeIn(duration: 400.ms, delay: 300.ms),
                   const SizedBox(height: 24),
-                  SizedBox(
-                    height: 560,
-                    child: TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _buildRegisterForm(),
-                        _buildLoginForm(),
-                      ],
-                    ),
+                  // Hauteur libre plutôt qu'une TabBarView de hauteur fixe :
+                  // le formulaire grandit avec les erreurs, le texte légal et
+                  // la taille de texte choisie en accessibilité.
+                  AnimatedBuilder(
+                    animation: _tabController,
+                    builder: (context, _) => _tabController.index == 0
+                        ? _buildRegisterForm()
+                        : _buildLoginForm(),
                   ),
+                  const SizedBox(height: 24),
                 ],
               ),
             ),
@@ -506,6 +525,7 @@ class _AuthScreenState extends State<AuthScreen>
     bool isPassword = false,
     bool isVisible = false,
     VoidCallback? onToggleVisibility,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -522,6 +542,7 @@ class _AuthScreenState extends State<AuthScreen>
         TextFormField(
           controller: controller,
           keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
           obscureText: isPassword && !isVisible,
           style: GoogleFonts.nunito(
             fontSize: 15,
@@ -623,9 +644,13 @@ class _AuthScreenState extends State<AuthScreen>
         const SizedBox(height: 16),
         _buildInputField(
           controller: _nameController,
-          label: 'Nom complet',
-          hint: 'Kouassi Amon',
+          label: 'Pseudo (visible par les autres joueurs)',
+          hint: 'Ex. : Aya225',
           icon: Icons.person_outline,
+          inputFormatters: <TextInputFormatter>[
+            FilteringTextInputFormatter.deny(RegExp(r'\s')),
+            LengthLimitingTextInputFormatter(pseudoMaxLength),
+          ],
         ),
         const SizedBox(height: 12),
         _buildInputField(
@@ -688,6 +713,8 @@ class _AuthScreenState extends State<AuthScreen>
                   ),
           ),
         ),
+        const SizedBox(height: 16),
+        const LegalConsentText(),
       ],
     );
   }
@@ -706,6 +733,15 @@ class _AuthScreenState extends State<AuthScreen>
           hint: 'kouassi@example.com',
           icon: Icons.email_outlined,
           keyboardType: TextInputType.emailAddress,
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            key: const Key('forgot-password-link'),
+            onPressed:
+                _isLoading ? null : () => context.push('/forgot-password'),
+            child: const Text('Mot de passe oublié ?'),
+          ),
         ),
         const SizedBox(height: 12),
         _buildInputField(
@@ -748,6 +784,8 @@ class _AuthScreenState extends State<AuthScreen>
                   ),
           ),
         ),
+        const SizedBox(height: 16),
+        const LegalConsentText(),
       ],
     );
   }

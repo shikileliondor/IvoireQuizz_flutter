@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -10,9 +11,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/audio/app_audio_controller.dart';
 import '../../../core/config/api_config.dart';
+import '../../../core/theme/app_theme.dart';
+import '../models/quiz_runtime.dart';
 import '../utils/logo_mode.dart';
 import '../utils/question_payload.dart';
 import '../utils/score_calculator.dart';
+import '../widgets/logo_legal_notice.dart';
+import '../widgets/question_image.dart';
+import '../widgets/shrinkable_height.dart';
 
 const _orange = Color(0xFFF77F00);
 const _textDark = Color(0xFF1A1A2E);
@@ -32,6 +38,7 @@ class QuizScreen extends StatefulWidget {
   final Map<String, dynamic>? resumeData;
   final int? campaignSessionId;
   final Map<String, dynamic>? campaignLevel;
+  final Map<String, dynamic>? campaignRuntime;
   final List<Map<String, dynamic>>? campaignQuestions;
   const QuizScreen({
     super.key,
@@ -41,6 +48,7 @@ class QuizScreen extends StatefulWidget {
     this.resumeData,
     this.campaignSessionId,
     this.campaignLevel,
+    this.campaignRuntime,
     this.campaignQuestions,
     required this.mode,
   });
@@ -61,14 +69,29 @@ class _QuizScreenState extends State<QuizScreen> {
   bool _isSubmitting = false;
   bool _isCampaignAnswerSubmitting = false;
   String? _submitError;
+  String? _helperError;
   bool _finishPending = false;
   int? _campaignCorrectAnswerId;
   int? _campaignPendingResponseTime;
   int _timeLeft = 20;
   int _questionDuration = 20;
+  int? _serverSecondsPerQuestion;
+  int? _activeSessionId;
+  int _coinsBalance = 0;
+  QuizHelperConfig _hintHelper = const QuizHelperConfig();
+  QuizHelperConfig _skipHelper = const QuizHelperConfig();
+  bool _hintUsed = false;
+  bool _skipUsed = false;
+  bool _helperRequestPending = false;
+  String? _hintText;
+  DateTime? _timerPausedUntil;
   bool _offlineGame = false;
   int _sessionStartTime = 0;
   Timer? _timer;
+  String? _categorySlug;
+  bool _logoGame = false;
+  QuestionImageStatus _imageStatus = QuestionImageStatus.ready;
+  int _imageAttempts = 0;
   List<Map<String, dynamic>> _answers = [];
   static const _storage = FlutterSecureStorage();
 
@@ -77,7 +100,12 @@ class _QuizScreenState extends State<QuizScreen> {
     super.initState();
     _sessionStartTime = DateTime.now().millisecondsSinceEpoch;
     final saved = widget.resumeData;
+    _categorySlug = widget.categorySlug ?? saved?['category_slug']?.toString();
+    _logoGame = _categorySlug == logoCategorySlug;
     if (widget.campaignSessionId != null && widget.campaignQuestions != null) {
+      _activeSessionId = widget.campaignSessionId;
+      _applyRuntimeConfig(widget.campaignRuntime ?? widget.campaignLevel);
+      unawaited(_refreshCoinsFromApi());
       _questions = widget.campaignQuestions!
           .asMap()
           .entries
@@ -86,9 +114,20 @@ class _QuizScreenState extends State<QuizScreen> {
           .toList();
       _hasStarted = _questions.isNotEmpty;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _hasStarted) _startTimer();
+        if (mounted && _hasStarted) _beginQuestion();
       });
     } else if (saved != null && saved['questions'] is List) {
+      _activeSessionId = _asInt(saved['active_session_id']);
+      _coinsBalance = _asInt(saved['coins_balance']) ?? 0;
+      _hintHelper = QuizHelperConfig.fromJson(saved['hint_helper']);
+      _skipHelper = QuizHelperConfig.fromJson(saved['skip_helper']);
+      _hintUsed = saved['hint_used'] == true;
+      _skipUsed = saved['skip_used'] == true;
+      _hintText = saved['hint_text']?.toString();
+      _timerPausedUntil = saved['timer_paused_until'] == null
+          ? null
+          : DateTime.tryParse(saved['timer_paused_until'].toString())
+              ?.toLocal();
       activeQuizDraftNotifier.value = saved;
       _questions = (saved['questions'] as List)
           .asMap()
@@ -105,6 +144,7 @@ class _QuizScreenState extends State<QuizScreen> {
       _sessionStartTime = _asInt(saved['started_at']) ?? _sessionStartTime;
       _questionDuration =
           _asInt(saved['question_duration']) ?? _questionDuration;
+      _serverSecondsPerQuestion = _asInt(saved['server_seconds_per_question']);
       _timeLeft = _questionDuration;
       _hasStarted = _questions.isNotEmpty;
       final currentId =
@@ -116,15 +156,17 @@ class _QuizScreenState extends State<QuizScreen> {
         _isCorrectAnswer =
             isCorrectOption(_questions[_currentIndex], _selectedOptionId);
       }
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted || !_hasStarted) return;
-        unawaited(_precacheImages(_questions, _currentIndex));
+        // Reprise d'une partie de Logos : mention légale à chaque entrée.
+        if (_logoGame) await showLogoLegalNoticeDialog(context);
+        if (!mounted) return;
         if (_answered) {
           Future.delayed(const Duration(seconds: 2), () {
             if (mounted) _nextQuestion();
           });
         } else {
-          _startTimer();
+          _beginQuestion();
         }
       });
     }
@@ -132,6 +174,39 @@ class _QuizScreenState extends State<QuizScreen> {
 
   int? _asInt(dynamic value) =>
       value is int ? value : int.tryParse(value?.toString() ?? '');
+
+  void _applyRuntimeConfig(dynamic payload) {
+    final config = QuizRuntimeConfig.fromPayload(payload);
+    _activeSessionId = config.sessionId ?? _activeSessionId;
+    if (config.secondsPerQuestion != null) {
+      _serverSecondsPerQuestion = config.secondsPerQuestion;
+      _questionDuration = config.secondsPerQuestion!;
+      _timeLeft = _questionDuration;
+    }
+    if (config.coinsBalance != null) {
+      _coinsBalance = config.coinsBalance!;
+    }
+    if (config.hint.available || config.hint.price > 0 || config.hint.used) {
+      _hintHelper = config.hint;
+    }
+    if (config.skip.available || config.skip.price > 0 || config.skip.used) {
+      _skipHelper = config.skip;
+    }
+  }
+
+  Future<void> _refreshCoinsFromApi() async {
+    try {
+      final token = await _storage.read(key: 'auth_token');
+      if (token == null || token.isEmpty) return;
+      final response =
+          await ApiConfig.createDio(authToken: token).get<dynamic>('/auth/me');
+      final coins = QuizRuntimeConfig.fromPayload(response.data).coinsBalance;
+      if (!mounted || coins == null) return;
+      setState(() => _coinsBalance = coins);
+    } on DioException {
+      // La partie reste jouable si le profil ne peut pas être rafraîchi.
+    }
+  }
 
   Future<void> _persistDraft() async {
     if (widget.challengeCode != null ||
@@ -144,11 +219,29 @@ class _QuizScreenState extends State<QuizScreen> {
     final draft = <String, dynamic>{
       'category_id': widget.categoryId,
       'mode': widget.mode,
+      'category_slug': _categorySlug,
       'questions': _questions,
       'answers': _answers,
       'current_index': _currentIndex,
       'started_at': _sessionStartTime,
       'question_duration': _questionDuration,
+      'server_seconds_per_question': _serverSecondsPerQuestion,
+      'active_session_id': _activeSessionId,
+      'coins_balance': _coinsBalance,
+      'hint_helper': <String, dynamic>{
+        'available': _hintHelper.available,
+        'price': _hintHelper.price,
+        'used': _hintHelper.used,
+      },
+      'skip_helper': <String, dynamic>{
+        'available': _skipHelper.available,
+        'price': _skipHelper.price,
+        'used': _skipHelper.used,
+      },
+      'hint_used': _hintUsed,
+      'skip_used': _skipUsed,
+      'hint_text': _hintText,
+      'timer_paused_until': _timerPausedUntil?.toUtc().toIso8601String(),
     };
     await prefs.setString('active_quiz_draft', jsonEncode(draft));
     activeQuizDraftNotifier.value = draft;
@@ -184,10 +277,12 @@ class _QuizScreenState extends State<QuizScreen> {
       }
 
       final dio = ApiConfig.createDio(authToken: token);
+      unawaited(_refreshCoinsFromApi());
 
       if (widget.challengeCode != null) {
         final challengeResponse =
             await dio.get('/challenges/${widget.challengeCode}');
+        _applyRuntimeConfig(challengeResponse.data);
         final challengeList = _extractQuestionsPayload(challengeResponse.data);
         final challengeQuestions = challengeList
             .asMap()
@@ -198,23 +293,28 @@ class _QuizScreenState extends State<QuizScreen> {
         if (challengeQuestions.isEmpty) {
           throw StateError('Le défi ne contient pas de questions.');
         }
-        await _precacheImages(challengeQuestions, 0);
+        final dynamic challengeBody =
+            _decodeIfJsonString(challengeResponse.data);
+        final bool logoChallenge = hasLogoCategory(
+                challengeBody is Map ? challengeBody['data'] : null) ||
+            challengeQuestions.any(hasLogoCategory);
         if (!mounted) return;
         setState(() {
           _questions = challengeQuestions;
+          _logoGame = logoChallenge;
           _isLoading = false;
           _questionLoadError = null;
         });
-        _startTimer();
+        // Défi accepté dans la catégorie Logos : mention légale d'abord.
+        if (logoChallenge) await showLogoLegalNoticeDialog(context);
+        if (mounted) _beginQuestion();
         return;
       }
 
-      final Map<String, dynamic> params = {
-        'mode': widget.mode,
-      };
-      if (widget.categoryId != null) {
-        params['category_id'] = widget.categoryId.toString();
-      }
+      final Map<String, dynamic> params = quizQuestionQuery(
+        mode: widget.mode,
+        categoryId: widget.categoryId,
+      );
 
       debugPrint('PARAMS: $params');
 
@@ -222,6 +322,8 @@ class _QuizScreenState extends State<QuizScreen> {
         '/quiz/questions',
         queryParameters: params,
       );
+
+      _applyRuntimeConfig(response.data);
 
       debugPrint('STATUS: ${response.statusCode}');
       debugPrint('DATA TYPE: ${response.data.runtimeType}');
@@ -237,29 +339,36 @@ class _QuizScreenState extends State<QuizScreen> {
 
       if (questions.isNotEmpty) {
         final prefs = await SharedPreferences.getInstance();
-        final safeQuestions = questions.map((question) {
+        final cacheKey = 'quiz_cache_${widget.categoryId}_${widget.mode}';
+        // Les questions à image (logos…) ne sont pas gardées pour le hors
+        // ligne : un logo retiré doit disparaître sans mise à jour de l'app.
+        final safeQuestions = questions
+            .where((question) => questionImageUrl(question) == null)
+            .map((question) {
           final copy = Map<String, dynamic>.from(question);
           copy['options'] = _optionsOf(copy)
               .map((option) => Map<String, dynamic>.from(option))
               .toList();
           return copy;
         }).toList();
-        await prefs.setString('quiz_cache_${widget.categoryId}_${widget.mode}',
-            jsonEncode(safeQuestions));
+        if (safeQuestions.isEmpty) {
+          await prefs.remove(cacheKey);
+        } else {
+          await prefs.setString(cacheKey, jsonEncode(safeQuestions));
+        }
       }
 
       debugPrint('QUESTIONS PAYLOAD TYPE: ${list.runtimeType}');
       debugPrint('QUESTIONS: ${questions.length}');
 
       if (questions.isNotEmpty) {
-        await _precacheImages(questions, 0);
         if (!mounted) return;
         setState(() {
           _questions = questions;
           _isLoading = false;
         });
         await _persistDraft();
-        _startTimer();
+        if (mounted) _beginQuestion();
       } else {
         debugPrint('Aucune question exploitable dans la réponse API.');
         await _loadOfflineQuestions();
@@ -327,20 +436,20 @@ class _QuizScreenState extends State<QuizScreen> {
         .entries
         .map((entry) => _normalizeQuestion(entry.value, entry.key))
         .whereType<Map<String, dynamic>>()
+        // Anciens caches : les images ne sont pas disponibles hors ligne.
+        .where((question) => questionImageUrl(question) == null)
         .toList();
     if (!mounted) return;
     if (questions.isEmpty) {
       setState(() => _isLoading = false);
       return;
     }
-    await _precacheImages(questions, 0);
-    if (!mounted) return;
     setState(() {
       _questions = questions;
       _offlineGame = true;
       _isLoading = false;
     });
-    _startTimer();
+    _beginQuestion();
   }
 
   dynamic _decodeIfJsonString(dynamic payload) {
@@ -479,41 +588,85 @@ class _QuizScreenState extends State<QuizScreen> {
     return normalized == 'true' || normalized == '1' || normalized == 'yes';
   }
 
-  /// Télécharge les images avant de lancer le chrono : celle de la question
-  /// affichée est attendue (5 s au plus), les autres arrivent pendant la partie.
-  Future<void> _precacheImages(
-      List<Map<String, dynamic>> questions, int index) async {
-    if (!mounted) return;
-    Future<void>? current;
-    for (var i = 0; i < questions.length; i++) {
-      final url = questionImageUrl(questions[i]);
-      if (url == null) continue;
-      final loading = precacheImage(NetworkImage(url), context,
-          onError: (_, __) {});
-      if (i == index) current = loading;
+  /// Affiche la question courante. Le chrono ne démarre qu'une fois son
+  /// image affichée, s'il y en a une.
+  void _beginQuestion() {
+    final Map<String, dynamic> question = _questions[_currentIndex];
+    final String? url = questionImageUrl(question);
+    _imageAttempts = 0;
+    if (url == null) {
+      setState(() => _imageStatus = isImageQuestion(question)
+          ? QuestionImageStatus.failed
+          : QuestionImageStatus.ready);
+      _startTimer();
+      _precacheNextImage();
+      return;
     }
-    await current?.timeout(const Duration(seconds: 5), onTimeout: () {});
+    unawaited(_loadCurrentImage(url));
   }
 
-  void _startTimer() {
-    _timer?.cancel();
-    // Hors Campagne, on garde le temps choisi sur l'écran d'avant-partie.
-    if (widget.campaignSessionId != null) {
-      final questionLimit = _currentIndex < _questions.length
-          ? _parseInt(_questions[_currentIndex]['time_limit'])
-          : null;
-      _questionDuration =
-          questionLimit != null && questionLimit > 0 ? questionLimit : 20;
+  Future<void> _loadCurrentImage(String url) async {
+    final int index = _currentIndex;
+    final NetworkImage image = NetworkImage(url);
+    // Un nouvel essai repart du réseau plutôt que de l'échec gardé en cache.
+    if (_imageAttempts > 0) await image.evict();
+    if (!mounted) return;
+    _imageAttempts++;
+    setState(() => _imageStatus = QuestionImageStatus.loading);
+    final bool loaded = await loadQuestionImage(image, context);
+    if (!mounted || index != _currentIndex || _answered) return;
+    if (loaded) {
+      setState(() => _imageStatus = QuestionImageStatus.ready);
+      _startTimer();
+      _precacheNextImage();
+    } else if (_imageAttempts < 2) {
+      setState(() => _imageStatus = QuestionImageStatus.failed);
+    } else {
+      // Second échec : sans réponse, comme à l'expiration du chrono.
+      setState(() => _imageStatus = QuestionImageStatus.failed);
+      _timeLeft = 0;
+      _onOptionSelected(null, allowExpired: true);
     }
-    _timeLeft = _questionDuration;
+  }
+
+  /// Précharge l'image de la question suivante pendant que le joueur répond.
+  void _precacheNextImage() {
+    final int next = _currentIndex + 1;
+    if (next >= _questions.length) return;
+    final String? url = questionImageUrl(_questions[next]);
+    if (url == null) return;
+    unawaited(precacheImage(NetworkImage(url), context, onError: (_, __) {}));
+  }
+
+  void _startTimer({bool reset = true}) {
+    _timer?.cancel();
+    _questionDuration = _currentIndex < _questions.length
+        ? questionDurationForMode(
+            _questions[_currentIndex],
+            mode: widget.mode,
+            serverSecondsPerQuestion: _serverSecondsPerQuestion,
+            fallback: _questionDuration,
+          )
+        : _questionDuration;
+    _timeLeft = timerStartSeconds(
+      current: _timeLeft,
+      duration: _questionDuration,
+      reset: reset,
+    );
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
       }
+      if (_helperRequestPending) return;
+      if (_timerPausedUntil != null &&
+          DateTime.now().isBefore(_timerPausedUntil!)) {
+        return;
+      }
+      _timerPausedUntil = null;
       if (_timeLeft <= 0) {
         timer.cancel();
-        _onOptionSelected(null);
+        _onOptionSelected(null, allowExpired: true);
       } else {
         setState(() => _timeLeft--);
       }
@@ -522,8 +675,13 @@ class _QuizScreenState extends State<QuizScreen> {
 
   void _stopTimer() => _timer?.cancel();
 
-  void _onOptionSelected(int? optionId) {
-    if (_answered || _isCampaignAnswerSubmitting) return;
+  void _onOptionSelected(int? optionId, {bool allowExpired = false}) {
+    if (_answered ||
+        _isCampaignAnswerSubmitting ||
+        _helperRequestPending ||
+        (_timeLeft <= 0 && !allowExpired)) {
+      return;
+    }
     _stopTimer();
     if (widget.campaignSessionId != null) {
       _submitCampaignAnswer(optionId);
@@ -563,14 +721,167 @@ class _QuizScreenState extends State<QuizScreen> {
         _isCorrectAnswer = false;
         _campaignCorrectAnswerId = null;
         _submitError = null;
+        _helperError = null;
         _campaignPendingResponseTime = null;
+        _hintUsed = false;
+        _skipUsed = false;
+        _hintText = null;
+        _timerPausedUntil = null;
         _timeLeft = _questionDuration;
       });
       _persistDraft();
-      _startTimer();
+      _beginQuestion();
     } else {
       _submitSession();
     }
+  }
+
+  Future<void> _buyHint() async {
+    final sessionId = _activeSessionId;
+    if (sessionId == null ||
+        _currentIndex >= _questions.length ||
+        _isCampaignAnswerSubmitting ||
+        !_hintHelper.canUse(
+          coins: _coinsBalance,
+          used: _hintUsed,
+          busy: _helperRequestPending,
+        )) {
+      return;
+    }
+    setState(() {
+      _helperRequestPending = true;
+      _submitError = null;
+      _helperError = null;
+    });
+    try {
+      final payload = await _postHelper(
+        sessionId: sessionId,
+        questionId: _parseInt(_questions[_currentIndex]['id'])!,
+        action: 'hint',
+      );
+      if (!mounted) return;
+      final result = QuizHelperResult.fromJson(payload);
+      setState(() {
+        _coinsBalance = result.coinsBalance;
+        _hintText = result.hint ?? '';
+        _hintUsed = true;
+        _timerPausedUntil = result.timerPausedUntil?.toLocal();
+        _helperRequestPending = false;
+      });
+      unawaited(_persistDraft());
+    } on DioException catch (error) {
+      await _handleHelperError(error, action: 'hint');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _helperRequestPending = false;
+        _helperError = 'Réponse du serveur invalide. Réessaie.';
+      });
+    }
+  }
+
+  Future<void> _skipQuestion() async {
+    final sessionId = _activeSessionId;
+    if (sessionId == null ||
+        _currentIndex >= _questions.length ||
+        _isCampaignAnswerSubmitting ||
+        !_skipHelper.canUse(
+          coins: _coinsBalance,
+          used: _skipUsed,
+          busy: _helperRequestPending,
+        )) {
+      return;
+    }
+    _stopTimer();
+    setState(() {
+      _helperRequestPending = true;
+      _submitError = null;
+      _helperError = null;
+    });
+    try {
+      final question = _questions[_currentIndex];
+      final payload = await _postHelper(
+        sessionId: sessionId,
+        questionId: _parseInt(question['id'])!,
+        action: 'skip',
+      );
+      if (!mounted) return;
+      final result = QuizHelperResult.fromJson(payload);
+      _answers.add(skippedAnswer(
+        questionId: _parseInt(question['id'])!,
+        responseTimeSeconds: _questionDuration - _timeLeft,
+      ));
+      setState(() {
+        _coinsBalance = result.coinsBalance;
+        _skipUsed = true;
+        _helperRequestPending = false;
+      });
+      _nextQuestion();
+    } on DioException catch (error) {
+      await _handleHelperError(error, action: 'skip');
+      if (mounted && !_answered) _startTimer(reset: false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _helperRequestPending = false;
+        _helperError = 'Réponse du serveur invalide. Réessaie.';
+      });
+      _startTimer(reset: false);
+    }
+  }
+
+  Future<Map<String, dynamic>> _postHelper({
+    required int sessionId,
+    required int questionId,
+    required String action,
+  }) async {
+    final token = await _storage.read(key: 'auth_token');
+    if (token == null || token.isEmpty) {
+      throw DioException(
+        requestOptions: RequestOptions(),
+        response: Response<dynamic>(
+          requestOptions: RequestOptions(),
+          statusCode: 401,
+        ),
+      );
+    }
+    final response = await ApiConfig.createDio(authToken: token).post<dynamic>(
+      '/v1/game-sessions/$sessionId/questions/$questionId/$action',
+    );
+    final decoded = _decodeIfJsonString(response.data);
+    final dynamic raw = decoded is Map ? (decoded['data'] ?? decoded) : null;
+    if (raw is! Map) throw const FormatException('Helper payload absent');
+    return raw.map((key, value) => MapEntry(key.toString(), value));
+  }
+
+  Future<void> _handleHelperError(
+    DioException error, {
+    required String action,
+  }) async {
+    final status = error.response?.statusCode;
+    final dynamic body = error.response?.data;
+    if (status == 401) {
+      await _storage.delete(key: 'auth_token');
+      if (mounted) context.go('/auth');
+      return;
+    }
+    final fallback = switch (status) {
+      409 => 'Cette aide a déjà été utilisée.',
+      422 => 'Solde insuffisant ou aide indisponible.',
+      429 => 'Trop de tentatives. Réessaie dans un instant.',
+      _ => 'Impossible d’utiliser cette aide. Réessaie.',
+    };
+    if (!mounted) return;
+    setState(() {
+      _helperRequestPending = false;
+      _helperError = body is Map && body['message'] is String
+          ? body['message'] as String
+          : fallback;
+      if (status == 409) {
+        if (action == 'hint') _hintUsed = true;
+        if (action == 'skip') _skipUsed = true;
+      }
+    });
   }
 
   Future<void> _submitCampaignAnswer(int? optionId) async {
@@ -835,9 +1146,9 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Widget _buildStartScreen() {
-    final bool isMixed = widget.mode == 'mixed';
+    final bool isChrono = widget.mode == 'chrono';
     final bool isDaily = widget.mode == 'daily';
-    final bool isLogos = widget.categorySlug == logoCategorySlug;
+    final bool isLogos = _logoGame;
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -863,18 +1174,6 @@ class _QuizScreenState extends State<QuizScreen> {
                 ),
               ),
               const Spacer(),
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Text('Temps par question : '),
-                DropdownButton<int>(
-                    value: _questionDuration,
-                    items: const [10, 15, 20, 30]
-                        .map((v) =>
-                            DropdownMenuItem(value: v, child: Text('$v s')))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => _questionDuration = v);
-                    }),
-              ]),
               Container(
                 width: 96,
                 height: 96,
@@ -883,8 +1182,8 @@ class _QuizScreenState extends State<QuizScreen> {
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
-                  isMixed
-                      ? Icons.shuffle_rounded
+                  isChrono
+                      ? Icons.timer_rounded
                       : isDaily
                           ? Icons.today_rounded
                           : isLogos
@@ -896,8 +1195,8 @@ class _QuizScreenState extends State<QuizScreen> {
               ),
               const SizedBox(height: 24),
               Text(
-                isMixed
-                    ? 'Mode mixte'
+                isChrono
+                    ? 'Mode Chrono'
                     : isDaily
                         ? 'Questions du jour'
                         : isLogos
@@ -925,16 +1224,8 @@ class _QuizScreenState extends State<QuizScreen> {
                 ),
               ),
               if (isLogos) ...[
-                const SizedBox(height: 12),
-                Text(
-                  logoLegalNotice,
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.nunito(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: _textGray,
-                  ),
-                ),
+                const SizedBox(height: 16),
+                const LogoLegalNotice(),
               ],
               const SizedBox(height: 32),
               SizedBox(
@@ -1089,13 +1380,187 @@ class _QuizScreenState extends State<QuizScreen> {
                 )),
           ]),
         ),
+        if (!_offlineGame) ...[
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: AppColors.coinBackground,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(children: [
+              const Icon(Icons.monetization_on_rounded,
+                  color: AppColors.coin, size: 16),
+              const SizedBox(width: 4),
+              Text('$_coinsBalance',
+                  style: GoogleFonts.nunito(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: _textDark,
+                  )),
+            ]),
+          ),
+        ],
       ]),
+    );
+  }
+
+  Widget _buildHelpers() {
+    if (!shouldDisplayQuizHelpers(offline: _offlineGame)) {
+      return const SizedBox.shrink();
+    }
+    final hintAvailable = _activeSessionId != null && _hintHelper.available;
+    final skipAvailable = _activeSessionId != null && _skipHelper.available;
+    final hintEnabled = hintAvailable &&
+        !_answered &&
+        !_isCampaignAnswerSubmitting &&
+        _timeLeft > 0 &&
+        _hintHelper.canUse(
+          coins: _coinsBalance,
+          used: _hintUsed,
+          busy: _helperRequestPending,
+        );
+    final skipEnabled = skipAvailable &&
+        !_answered &&
+        !_isCampaignAnswerSubmitting &&
+        _timeLeft > 0 &&
+        _skipHelper.canUse(
+          coins: _coinsBalance,
+          used: _skipUsed,
+          busy: _helperRequestPending,
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(
+          child: _buildHelperButton(
+            icon: Icons.lightbulb_outline_rounded,
+            label: _hintUsed
+                ? 'Indice utilisé'
+                : !hintAvailable
+                    ? 'Indice indisponible'
+                    : 'Indice',
+            price: _hintUsed || !hintAvailable ? null : _hintHelper.price,
+            onPressed: hintEnabled ? _buyHint : null,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _buildHelperButton(
+            icon: Icons.skip_next_rounded,
+            label: _skipUsed
+                ? 'Question passée'
+                : !skipAvailable
+                    ? 'Passer indisponible'
+                    : 'Passer',
+            price: _skipUsed || !skipAvailable ? null : _skipHelper.price,
+            onPressed: skipEnabled ? _skipQuestion : null,
+          ),
+        ),
+      ]),
+      if (_hintText != null && _hintText!.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF3E8),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text('Indice : $_hintText',
+              style: GoogleFonts.nunito(fontWeight: FontWeight.w700)),
+        ),
+      ],
+      if (_helperError != null) ...[
+        const SizedBox(height: 10),
+        Text(_helperError!,
+            style: GoogleFonts.nunito(
+              color: _incorrect,
+              fontWeight: FontWeight.w700,
+            )),
+      ],
+    ]);
+  }
+
+  /// Bouton d'aide sur une seule ligne : icône, libellé court et prix en
+  /// pièces. Sur un écran étroit, le contenu se réduit au lieu de passer
+  /// à la ligne.
+  Widget _buildHelperButton({
+    required IconData icon,
+    required String label,
+    required int? price,
+    required VoidCallback? onPressed,
+  }) {
+    final bool showPrice = price != null && price > 0;
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      label: showPrice ? '$label, $price pièces' : label,
+      excludeSemantics: true,
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                maxLines: 1,
+                style: GoogleFonts.nunito(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if (showPrice) ...[
+                const SizedBox(width: 8),
+                Opacity(
+                  opacity: onPressed == null ? .5 : 1,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF3C4),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.monetization_on_rounded,
+                            size: 14, color: Color(0xFF9A6700)),
+                        const SizedBox(width: 3),
+                        Text(
+                          '$price',
+                          style: GoogleFonts.nunito(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFF9A6700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 
   Widget _buildQuestionCounter() {
     return Text(
       'Question ${_currentIndex + 1} sur ${_questions.length}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: GoogleFonts.nunito(
         fontSize: 13,
         fontWeight: FontWeight.w700,
@@ -1109,144 +1574,107 @@ class _QuizScreenState extends State<QuizScreen> {
     final questionText =
         '${question['question_text'] ?? question['question'] ?? question['text'] ?? ''}';
     final imageUrl = questionImageUrl(question);
+    final bool expectsImage = isImageQuestion(question);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final screenHeight = MediaQuery.of(context).size.height;
-        final isCompact = screenHeight < 700 || constraints.maxWidth < 360;
-        final isLongQuestion = questionText.length > 150;
-        final mascotSize = isCompact || isLongQuestion ? 34.0 : 50.0;
-        final cardPadding = isCompact ? 18.0 : 22.0;
-        final questionFontSize = isCompact ? 16.0 : 18.0;
+    // Pas de LayoutBuilder ici : l'écran mesure la carte (IntrinsicHeight)
+    // pour savoir si tout tient sans défiler. 40 = marges latérales du quiz.
+    final screenSize = MediaQuery.sizeOf(context);
+    final isCompact =
+        screenSize.height < 700 || screenSize.width - 40 < 360;
+    final isLogo = _logoGame || hasLogoCategory(question);
+    final mascotSize = isCompact ? 32.0 : 38.0;
+    final cardPadding = isCompact ? 16.0 : 20.0;
+    final questionFontSize = isCompact ? 16.0 : 18.0;
+    final gap = isCompact ? 12.0 : 14.0;
 
-        return ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: isCompact ? 150 : 180,
-          ),
-          child: Container(
-            width: double.infinity,
-            padding: EdgeInsets.all(cardPadding),
-            decoration: BoxDecoration(
-              color: _cardBg,
-              borderRadius: const BorderRadius.all(Radius.circular(20)),
-              border: Border.all(color: _neutral),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 20,
-                  offset: const Offset(0, 10),
-                ),
-              ],
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: isCompact ? 150 : 180,
+      ),
+      child: Container(
+        width: double.infinity,
+        padding: EdgeInsets.all(cardPadding),
+        decoration: BoxDecoration(
+          color: _cardBg,
+          borderRadius: const BorderRadius.all(Radius.circular(20)),
+          border: Border.all(color: _neutral),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 20,
+              offset: const Offset(0, 10),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _buildDifficultyBadge(
-                          _parseInt(question['difficulty']) ?? 1,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.asset(
-                        'assets/avecfodn.jpeg',
+                _buildDifficultyBadge(
+                  _parseInt(question['difficulty']) ?? 1,
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: _buildQuestionCounter()),
+                const SizedBox(width: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.asset(
+                    'assets/avecfodn.jpeg',
+                    width: mascotSize,
+                    height: mascotSize,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) {
+                      return Container(
                         width: mascotSize,
                         height: mascotSize,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stack) {
-                          return Container(
-                            width: mascotSize,
-                            height: mascotSize,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFF3E8),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(
-                              Icons.pets,
-                              color: _orange,
-                              size: mascotSize * 0.58,
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                if (imageUrl != null) ...[
-                  SizedBox(height: isCompact ? 14 : 18),
-                  _buildQuestionImage(imageUrl, isCompact),
-                ],
-                SizedBox(height: isCompact ? 14 : 18),
-                Text(
-                  questionText,
-                  softWrap: true,
-                  maxLines: null,
-                  overflow: TextOverflow.visible,
-                  style: GoogleFonts.nunito(
-                    fontSize: questionFontSize,
-                    fontWeight: FontWeight.w700,
-                    color: _textDark,
-                    height: 1.45,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF3E8),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.pets,
+                          color: _orange,
+                          size: mascotSize * 0.58,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],
             ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildQuestionImage(String url, bool isCompact) {
-    return Container(
-      height: isCompact ? 120 : 160,
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        // Fond blanc fixe : les logos sont dessinés pour un fond clair.
-        color: Colors.white,
-        borderRadius: const BorderRadius.all(Radius.circular(16)),
-        border: Border.all(color: _neutral),
-      ),
-      child: Image.network(
-        url,
-        fit: BoxFit.contain,
-        semanticLabel: 'Image de la question',
-        loadingBuilder: (context, child, progress) => progress == null
-            ? child
-            : const Center(
-                child: SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 3,
-                    color: _orange,
+            if (expectsImage) ...[
+              SizedBox(height: gap),
+              // L'image prend la place qui reste à l'écran : elle se
+              // réduit pour que les réponses restent visibles.
+              Flexible(
+                child: ShrinkableHeight(
+                  minHeight: QuestionImage.minHeight(isLogo: isLogo),
+                  child: QuestionImage(
+                    url: imageUrl,
+                    status: _imageStatus,
+                    onRetry: _answered || imageUrl == null
+                        ? null
+                        : () => _loadCurrentImage(imageUrl),
+                    isLogo: isLogo,
+                    isCompact: isCompact,
                   ),
                 ),
               ),
-        errorBuilder: (context, error, stack) => Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.image_not_supported_outlined,
-              color: _textGray,
-              size: 32,
-            ),
-            const SizedBox(height: 8),
+            ],
+            SizedBox(height: gap),
             Text(
-              'Image indisponible',
+              questionText,
+              softWrap: true,
+              maxLines: null,
+              overflow: TextOverflow.visible,
               style: GoogleFonts.nunito(
-                fontSize: 14,
+                fontSize: questionFontSize,
                 fontWeight: FontWeight.w700,
-                color: _textGray,
+                color: _textDark,
+                height: 1.45,
               ),
             ),
           ],
@@ -1429,10 +1857,14 @@ class _QuizScreenState extends State<QuizScreen> {
 
         return Padding(
           padding: EdgeInsets.only(
-            bottom: i == options.length - 1 ? 0 : 12,
+            bottom: i == options.length - 1 ? 0 : 10,
           ),
           child: GestureDetector(
-            onTap: _answered || _isCampaignAnswerSubmitting
+            onTap: _answered ||
+                    _isCampaignAnswerSubmitting ||
+                    _helperRequestPending ||
+                    _timeLeft <= 0 ||
+                    _imageStatus == QuestionImageStatus.loading
                 ? null
                 : () => _onOptionSelected(optionId),
             child: AnimatedOpacity(
@@ -1441,10 +1873,10 @@ class _QuizScreenState extends State<QuizScreen> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 300),
                 width: double.infinity,
-                constraints: const BoxConstraints(minHeight: 64),
+                constraints: const BoxConstraints(minHeight: 54),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 16,
+                  horizontal: 16,
+                  vertical: 12,
                 ),
                 decoration: BoxDecoration(
                   color: bgColor,
@@ -1523,65 +1955,75 @@ class _QuizScreenState extends State<QuizScreen> {
         final horizontalPadding = isWide ? 32.0 : 20.0;
         final maxContentWidth = isWide ? 560.0 : double.infinity;
 
+        const double topPadding = 8;
+        const double bottomPadding = 16;
+
+        // Question, aides et réponses tiennent sur un écran : la colonne prend
+        // au moins toute la hauteur et l'image de la question se réduit pour
+        // laisser la place aux réponses. On ne défile que si, même réduite,
+        // tout ne tient pas (petit écran, longue explication après réponse).
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
             horizontalPadding,
-            16,
+            topPadding,
             horizontalPadding,
-            24,
+            bottomPadding,
           ),
           child: Center(
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxContentWidth),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildQuestionCounter(),
-                  const SizedBox(height: 18),
-                  _buildQuestionCard(),
-                  const SizedBox(height: 24),
-                  if (_submitError != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFEBEB),
-                        borderRadius: BorderRadius.circular(14),
+              constraints: BoxConstraints(
+                maxWidth: maxContentWidth,
+                minHeight: math.max(
+                  0,
+                  constraints.maxHeight - topPadding - bottomPadding,
+                ),
+              ),
+              child: IntrinsicHeight(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Flexible(child: _buildQuestionCard()),
+                    const SizedBox(height: 14),
+                    if (_submitError != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFEBEB),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(_submitError!,
+                                style: GoogleFonts.nunito(
+                                    color: _incorrect,
+                                    fontWeight: FontWeight.w700)),
+                            TextButton(
+                              onPressed: _isSubmitting
+                                  ? null
+                                  : _finishPending
+                                      ? _submitSession
+                                      : () => _submitCampaignAnswer(
+                                            _selectedOptionId,
+                                          ),
+                              child: Text(_finishPending
+                                  ? 'Réessayer la fin de partie'
+                                  : 'Réessayer l’envoi'),
+                            ),
+                          ],
+                        ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(_submitError!,
-                              style: GoogleFonts.nunito(
-                                  color: _incorrect,
-                                  fontWeight: FontWeight.w700)),
-                          TextButton(
-                            onPressed: _isSubmitting
-                                ? null
-                                : _finishPending
-                                    ? _submitSession
-                                    : () => _submitCampaignAnswer(
-                                          _selectedOptionId,
-                                        ),
-                            child: Text(_finishPending
-                                ? 'Réessayer la fin de partie'
-                                : 'Réessayer l’envoi'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 16),
+                    ],
+                    _buildHelpers(),
+                    if (!_offlineGame) const SizedBox(height: 12),
+                    _buildOptions(),
+                    if (_answered) ...[
+                      const SizedBox(height: 16),
+                      _buildExplanationCard(),
+                    ],
                   ],
-                  if (_isCampaignAnswerSubmitting) ...[
-                    const LinearProgressIndicator(color: _orange),
-                    const SizedBox(height: 16),
-                  ],
-                  _buildOptions(),
-                  if (_answered) ...[
-                    const SizedBox(height: 20),
-                    _buildExplanationCard(),
-                  ],
-                  const SizedBox(height: 24),
-                ],
+                ),
               ),
             ),
           ),

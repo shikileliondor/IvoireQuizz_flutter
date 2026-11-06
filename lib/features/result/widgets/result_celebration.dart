@@ -7,6 +7,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/audio/app_audio_controller.dart';
+import '../../../core/theme/app_theme.dart';
 
 const _orange = Color(0xFFF77F00);
 const _green = Color(0xFF009E60);
@@ -412,7 +413,7 @@ class _ResultCelebrationHeaderState extends State<ResultCelebrationHeader> {
           child: Icon(
             Icons.star_rounded,
             size: middle ? 54 : 42,
-            color: earned ? _gold : const Color(0xFFD9DEE7),
+            color: earned ? AppColors.star : const Color(0xFFD9DEE7),
             shadows: earned
                 ? const [Shadow(color: Color(0x88F77F00), blurRadius: 14)]
                 : null,

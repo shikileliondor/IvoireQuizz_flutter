@@ -3,9 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/account/screens/delete_account_screen.dart';
 import '../../features/auth/screens/auth_screen.dart';
+import '../../features/auth/screens/forgot_password_screen.dart';
+import '../../features/auth/screens/reset_password_screen.dart';
+import '../../features/auth/screens/verify_email_screen.dart';
 import '../../features/campaign/screens/campaign_map_screen.dart';
 import '../../features/friends/screens/friends_screen.dart';
+import '../../features/help/screens/help_screen.dart';
 import '../../features/home/screens/all_categories_screen.dart';
 import '../../features/home/screens/home_screen.dart';
 import '../../features/leaderboard/screens/leaderboard_screen.dart';
@@ -16,6 +21,7 @@ import '../../features/profile/screens/history_screen.dart';
 import '../../features/quiz/screens/quiz_screen.dart';
 import '../../features/result/screens/result_screen.dart';
 import '../notifications/push_notifications.dart';
+import '../links/auth_app_links.dart';
 import '../theme/app_theme.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -37,8 +43,34 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
       ),
       GoRoute(
         path: '/auth',
+        // `/auth?mode=register` ouvre l'onglet Inscription ; sinon Connexion
+        // (déconnexion, session expirée, « J'ai déjà un compte »).
+        builder: (BuildContext context, GoRouterState state) => AuthScreen(
+          showLogin: state.uri.queryParameters['mode'] != 'register',
+        ),
+      ),
+      GoRoute(
+        path: '/forgot-password',
         builder: (BuildContext context, GoRouterState state) =>
-            AuthScreen(showLogin: true),
+            const ForgotPasswordScreen(),
+      ),
+      GoRoute(
+        path: '/reset-password',
+        builder: (BuildContext context, GoRouterState state) =>
+            ResetPasswordScreen(
+          email: state.uri.queryParameters['email'] ?? '',
+          token: state.uri.queryParameters['token'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: '/verify-email',
+        builder: (BuildContext context, GoRouterState state) {
+          final rawUrl = state.uri.queryParameters['url'];
+          final url = rawUrl == null ? null : Uri.tryParse(rawUrl);
+          return VerifyEmailScreen(
+            url: url ?? Uri.parse('https://laravelquizz.studiobeyam.net/'),
+          );
+        },
       ),
       StatefulShellRoute.indexedStack(
         builder: (
@@ -132,6 +164,16 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
         },
       ),
       GoRoute(
+        path: '/help',
+        builder: (BuildContext context, GoRouterState state) =>
+            const HelpScreen(),
+      ),
+      GoRoute(
+        path: '/account/delete',
+        builder: (BuildContext context, GoRouterState state) =>
+            const DeleteAccountScreen(),
+      ),
+      GoRoute(
         path: '/campaign',
         builder: (BuildContext context, GoRouterState state) =>
             const CampaignMapScreen(),
@@ -151,6 +193,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
                   .toList()
               : <Map<String, dynamic>>[];
           final dynamic rawLevel = payload['level'];
+          final dynamic rawRuntime = payload['runtime'];
           return QuizScreen(
             mode: 'campaign',
             campaignSessionId: int.tryParse(
@@ -158,6 +201,9 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
             ),
             campaignLevel:
                 rawLevel is Map ? Map<String, dynamic>.from(rawLevel) : null,
+            campaignRuntime: rawRuntime is Map
+                ? Map<String, dynamic>.from(rawRuntime)
+                : null,
             campaignQuestions: questions,
           );
         },
@@ -225,11 +271,15 @@ class SplashScreen extends StatelessWidget {
     if (!context.mounted) return;
 
     if (token != null) {
-      context.go(PushNotifications.takeInitialLocation() ?? '/home');
+      context.go(
+        authAppLinks.takeInitialRoute() ??
+            PushNotifications.takeInitialLocation() ??
+            '/home',
+      );
     } else if (onboardingDone == null) {
-      context.go('/onboarding');
+      context.go(authAppLinks.takeInitialRoute() ?? '/onboarding');
     } else {
-      context.go('/auth');
+      context.go(authAppLinks.takeInitialRoute() ?? '/auth');
     }
   }
 

@@ -49,4 +49,33 @@ void main() {
       isNull,
     );
   });
+
+  test('reads the backend image field and completes a relative storage URL',
+      () {
+    expect(
+      questionImageUrl(<String, dynamic>{'image': 'storage/logos/orange.png'}),
+      'https://laravelquizz.studiobeyam.net/storage/logos/orange.png',
+    );
+  });
+
+  test('accepts an absolute URL stored in image', () {
+    expect(
+      questionImageUrl(<String, dynamic>{
+        'image': 'https://cdn.example.ci/logos/orange.png',
+      }),
+      'https://cdn.example.ci/logos/orange.png',
+    );
+  });
+
+  test('recognises an image question even when its URL is missing', () {
+    expect(isImageQuestion(<String, dynamic>{'type': 'image'}), isTrue);
+    expect(isImageQuestion(<String, dynamic>{'type': 'text'}), isFalse);
+  });
+
+  test('builds the category API query with the Logos category id', () {
+    expect(
+      quizQuestionQuery(mode: 'category', categoryId: 37),
+      <String, dynamic>{'mode': 'category', 'category_id': '37'},
+    );
+  });
 }

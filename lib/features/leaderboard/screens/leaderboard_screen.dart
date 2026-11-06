@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/config/api_config.dart';
+import '../../../core/user/player_name.dart';
 import '../utils/leaderboard_score.dart';
+import '../utils/leaderboard_page.dart';
 
 const _orange = Color(0xFFF77F00);
 const _gold = Color(0xFFFFD700);
@@ -169,18 +171,18 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         queryParameters: <String, dynamic>{'page': page},
       );
       if (!mounted) return;
-      final parsed = _parseLeaderboardPage(response.data, requestedPage: page);
-      final Map<String, dynamic> data = parsed['data'] as Map<String, dynamic>;
+      final parsed = parseLeaderboardPage(response.data, requestedPage: page);
+      final Map<String, dynamic> data = parsed.data;
+      final users = parsed.rows
+          .map((item) => _normalizeLeaderboardUser(item))
+          .where((user) => user.isNotEmpty)
+          .toList();
 
       setState(() {
-        _globalList = append
-            ? <Map<String, dynamic>>[
-                ..._globalList,
-                ...parsed['users'] as List<Map<String, dynamic>>
-              ]
-            : parsed['users'] as List<Map<String, dynamic>>;
-        _globalPage = parsed['current_page'] as int;
-        _globalLastPage = parsed['last_page'] as int;
+        _globalList =
+            append ? <Map<String, dynamic>>[..._globalList, ...users] : users;
+        _globalPage = parsed.currentPage;
+        _globalLastPage = parsed.lastPage;
         _currentUserRank = _readInt(data['current_user_rank']);
         _currentScore = _readInt(data['current_score']);
         _globalError = null;
@@ -241,17 +243,17 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         queryParameters: <String, dynamic>{'page': page},
       );
       if (!mounted) return;
-      final parsed = _parseLeaderboardPage(response.data, requestedPage: page);
-      final Map<String, dynamic> data = parsed['data'] as Map<String, dynamic>;
+      final parsed = parseLeaderboardPage(response.data, requestedPage: page);
+      final Map<String, dynamic> data = parsed.data;
+      final users = parsed.rows
+          .map((item) => _normalizeLeaderboardUser(item))
+          .where((user) => user.isNotEmpty)
+          .toList();
       setState(() {
-        _weeklyList = append
-            ? <Map<String, dynamic>>[
-                ..._weeklyList,
-                ...parsed['users'] as List<Map<String, dynamic>>
-              ]
-            : parsed['users'] as List<Map<String, dynamic>>;
-        _weeklyPage = parsed['current_page'] as int;
-        _weeklyLastPage = parsed['last_page'] as int;
+        _weeklyList =
+            append ? <Map<String, dynamic>>[..._weeklyList, ...users] : users;
+        _weeklyPage = parsed.currentPage;
+        _weeklyLastPage = parsed.lastPage;
         _weeklyUserRank = _readInt(data['current_user_rank']);
         _weeklyPoints = _readInt(data['weekly_points']);
         _weekStart = data['week_start']?.toString();
@@ -288,47 +290,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     if (value is int) return value;
     if (value is num) return value.toInt();
     return int.tryParse(value?.toString() ?? '');
-  }
-
-  Map<String, dynamic> _parseLeaderboardPage(
-    dynamic response, {
-    required int requestedPage,
-  }) {
-    if (response is! Map) {
-      throw const FormatException('Réponse de classement invalide.');
-    }
-    final Map<String, dynamic> envelope = _normalizeMap(response);
-    final dynamic rawData = envelope['data'];
-    if (rawData is! Map) {
-      throw const FormatException('Données de classement absentes.');
-    }
-    final Map<String, dynamic> data = _normalizeMap(rawData);
-    final dynamic rawLeaderboard = data['leaderboard'];
-    dynamic rawRows;
-    Map<String, dynamic> pagination = <String, dynamic>{};
-    if (rawLeaderboard is Map) {
-      final Map<String, dynamic> leaderboard = _normalizeMap(rawLeaderboard);
-      rawRows = leaderboard['data'];
-      final dynamic meta = leaderboard['meta'];
-      pagination = meta is Map ? _normalizeMap(meta) : leaderboard;
-    } else if (rawLeaderboard is List) {
-      rawRows = rawLeaderboard;
-    }
-    if (rawRows is! List) {
-      throw const FormatException('Liste de classement absente.');
-    }
-
-    final users = rawRows
-        .whereType<Map>()
-        .map((Map<dynamic, dynamic> item) => _normalizeLeaderboardUser(item))
-        .where((Map<String, dynamic> user) => user.isNotEmpty)
-        .toList();
-    return <String, dynamic>{
-      'data': data,
-      'users': users,
-      'current_page': _readInt(pagination['current_page']) ?? requestedPage,
-      'last_page': _readInt(pagination['last_page']) ?? requestedPage,
-    };
   }
 
   Future<void> _loadFriends() {
@@ -512,23 +473,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     return leaderboardScore(user, fallback: fallback);
   }
 
-  String _extractName(Map<String, dynamic> user, {String fallback = 'Joueur'}) {
-    for (final String key in const <String>[
-      'name',
-      'username',
-      'full_name',
-      'display_name',
-      'pseudo',
-      'email',
-    ]) {
-      final dynamic value = user[key];
-      if (value != null && value.toString().trim().isNotEmpty) {
-        return value.toString();
-      }
-    }
-
-    return fallback;
-  }
+  String _extractName(Map<String, dynamic> user,
+          {String fallback = 'Joueur'}) =>
+      playerDisplayName(user, fallback: fallback);
 
   @override
   Widget build(BuildContext context) {

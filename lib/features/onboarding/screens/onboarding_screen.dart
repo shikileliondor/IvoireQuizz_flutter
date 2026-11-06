@@ -44,10 +44,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
+  /// « Créer mon compte » et « Passer » : nouveau joueur, onglet Inscription.
   Future<void> _finishOnboarding() async {
     await _storage.write(key: 'onboarding_done', value: 'true');
     if (mounted) {
-      context.go('/auth');
+      context.go('/auth?mode=register');
     }
   }
 

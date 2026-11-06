@@ -38,7 +38,7 @@ class ApiClient {
     try {
       final response =
           await _dio.get<dynamic>(path, queryParameters: queryParameters);
-      return _parse(response.data, parser);
+      return await Future<T>.value(_parse(response.data, parser));
     } on DioException catch (error) {
       _rethrowApiError(error);
     }
@@ -51,7 +51,7 @@ class ApiClient {
   }) async {
     try {
       final response = await _dio.post<dynamic>(path, data: data);
-      return _parse(response.data, parser);
+      return await Future<T>.value(_parse(response.data, parser));
     } on DioException catch (error) {
       _rethrowApiError(error);
     }
@@ -64,7 +64,7 @@ class ApiClient {
   }) async {
     try {
       final response = await _dio.put<dynamic>(path, data: data);
-      return _parse(response.data, parser);
+      return await Future<T>.value(_parse(response.data, parser));
     } on DioException catch (error) {
       _rethrowApiError(error);
     }

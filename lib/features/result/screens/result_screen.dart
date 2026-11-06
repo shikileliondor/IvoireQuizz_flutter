@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/config/api_config.dart';
+import '../../../core/theme/app_theme.dart';
+import '../models/result_rewards.dart';
 import '../models/result_score.dart';
 import '../widgets/result_celebration.dart';
 
@@ -35,6 +37,7 @@ class ResultScreen extends StatelessWidget {
     final int totalScore = score.totalScore;
     final int bonusScore = score.bonusScore;
     final int baseScore = score.baseScore;
+    final ResultRewards rewards = ResultRewards.fromResultData(resultData);
     final String categoryName = resultData['category']?['name'] ?? 'Quiz mixte';
     final List answers = resultData['answers'] ?? [];
     final ResultOutcome outcome =
@@ -79,6 +82,7 @@ class ResultScreen extends StatelessWidget {
                   ),
                   _buildScoreCard(
                       correctAnswers, totalScore, bonusScore, baseScore),
+                  if (!rewards.isEmpty) _buildRewardsCard(rewards),
                   _buildAnswersList(answers),
                   _buildButtons(context, resultData),
                   const SizedBox(height: 24),
@@ -95,6 +99,83 @@ class ResultScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Widget _buildRewardsCard(ResultRewards rewards) {
+    final List<({IconData icon, String label, int value, Color color})> items =
+        [
+      if (rewards.coins != 0)
+        (
+          icon: Icons.monetization_on_rounded,
+          label: 'Pièces',
+          value: rewards.coins,
+          color: AppColors.coin,
+        ),
+      if (rewards.xp != 0)
+        (
+          icon: Icons.bolt_rounded,
+          label: 'XP',
+          value: rewards.xp,
+          color: _orange,
+        ),
+    ];
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.neutral),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Récompenses gagnées',
+            style: GoogleFonts.nunito(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: _textDark,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: items
+                .map(
+                  (item) => Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: item.label == 'Pièces'
+                          ? AppColors.coinBackground
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(item.icon, color: item.color, size: 21),
+                        const SizedBox(width: 6),
+                        Text(
+                          '+${item.value} ${item.label}',
+                          style: GoogleFonts.nunito(
+                            fontWeight: FontWeight.w800,
+                            color: _textDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ],
+      ),
+    ).animate().fadeIn(duration: 400.ms, delay: 750.ms).slideY(begin: 0.15);
   }
 
   Widget _buildScoreCard(

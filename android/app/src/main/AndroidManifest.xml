@@ -26,6 +26,19 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="laravelquizz.studiobeyam.net"
+                    android:pathPrefix="/auth/verify-email" />
+                <data
+                    android:scheme="https"
+                    android:host="laravelquizz.studiobeyam.net"
+                    android:pathPrefix="/auth/reset-password" />
+            </intent-filter>
         </activity>
         <!-- Notifications push reçues app fermée ou en arrière-plan : même canal,
              icône et couleur que celles affichées par l'app au premier plan
@@ -39,6 +52,11 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/notification_color" />
+        <!-- firebase-messaging 26 désactive getToken() par défaut (« API disabled ») ;
+             le plugin Flutter firebase_messaging s'en sert pour obtenir le jeton. -->
+        <meta-data
+            android:name="firebase_messaging_installation_id_enabled"
+            android:value="true" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

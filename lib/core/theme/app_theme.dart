@@ -4,6 +4,15 @@ import 'package:google_fonts/google_fonts.dart';
 class AppColors {
   static const Color orange = Color(0xFFF77F00);
   static const Color gold = Color(0xFFFFD700);
+  static const Color point = Color(0xFF2563EB);
+  static const Color pointBackground = Color(0xFFEFF6FF);
+  static const Color pointBorder = Color(0xFFBFDBFE);
+  static const Color coin = Color(0xFFF59E0B);
+  static const Color coinBackground = Color(0xFFFFF3E0);
+  static const Color coinBorder = Color(0xFFF8D7A0);
+  static const Color star = Color(0xFFFFD54F);
+  static const Color starBackground = Color(0xFFFFF9DB);
+  static const Color starBorder = Color(0xFFF4E6A2);
   static const Color white = Color(0xFFFFFFFF);
   static const Color background = Color(0xFFFFFFFF);
   static const Color cardBg = Color(0xFFF8F9FA);

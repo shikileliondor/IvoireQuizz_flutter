@@ -53,6 +53,10 @@ dependencies:
   firebase_messaging: ^17.0.1
   flutter_local_notifications: ^22.3.3
 
+  # Pages légales du site et e-mail du support, dans le navigateur externe
+  url_launcher: ^6.3.3
+  app_links: ^6.4.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

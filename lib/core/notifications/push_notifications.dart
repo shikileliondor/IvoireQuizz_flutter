@@ -247,6 +247,19 @@ class PushNotifications {
     }
   }
 
+  /// Après la suppression du compte : le serveur a déjà retiré l'appareil et
+  /// révoqué le jeton de connexion, on désinscrit seulement cette
+  /// installation de Firebase, sans appeler l'API.
+  static Future<void> forgetDevice() async {
+    if (Firebase.apps.isEmpty) return;
+    try {
+      await FirebaseMessaging.instance.unregister();
+      _registrationId = null;
+    } catch (error) {
+      debugPrint('[FCM] désinscription impossible : $error');
+    }
+  }
+
   static Future<String> _getRegistrationId() async {
     final String? current = _registrationId;
     if (current != null) return current;
