@@ -12,6 +12,7 @@ import '../../../core/config/api_config.dart';
 import '../../../core/format/compact_count.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/user/player_name.dart';
+import '../../auth/welcome_gift.dart';
 import '../../offline/offline_coordinator.dart';
 import '../../quiz/screens/quiz_screen.dart' show activeQuizDraftNotifier;
 import '../../quiz/utils/logo_mode.dart';
@@ -36,6 +37,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _loadingCategories = true;
   bool _loadingSession = true;
   Future<void>? _loadDataFuture;
+  ({int coins, Map<String, dynamic> user})? _welcomeGift;
 
   @override
   void initState() {
@@ -43,6 +45,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     savedPseudoNotifier.addListener(_onPseudoSaved);
     OfflineCoordinator.instance.serverDataVersion
         .addListener(_onServerDataChanged);
+    _welcomeGift = WelcomeGift.take();
+    final welcomeGift = _welcomeGift;
+    if (welcomeGift != null) {
+      // Compte tout juste créé : le solde de la réponse d'inscription contient
+      // déjà le cadeau, on l'affiche sans attendre `/auth/me`.
+      _user = welcomeGift.user;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showWelcomeGiftDialog(context, welcomeGift.coins);
+      });
+    }
     _loadData();
   }
 
@@ -139,7 +151,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           }
 
           final rawUser = data['user'];
-          if (rawUser != null && rawUser is Map) {
+          if (_welcomeGift != null) {
+            // Pas de cache pour un compte neuf : garder le solde de bienvenue.
+            _user = _welcomeGift!.user;
+          } else if (rawUser != null && rawUser is Map) {
             _user = Map<String, dynamic>.from(rawUser);
           }
 
@@ -198,6 +213,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             : userData;
         if (rawUser != null && rawUser is Map) {
           _user = Map<String, dynamic>.from(rawUser);
+          // Le serveur a pris le relais : le solde de bienvenue n'a plus
+          // à masquer le cache aux rechargements suivants.
+          _welcomeGift = null;
         }
 
         _loadingCategories = false;

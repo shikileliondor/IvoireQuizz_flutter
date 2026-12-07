@@ -13,6 +13,7 @@ import '../../../core/config/api_config.dart';
 import '../../../core/notifications/push_notifications.dart';
 import '../../../core/user/player_name.dart';
 import '../../account/account_session.dart';
+import '../welcome_gift.dart';
 import '../widgets/legal_consent_text.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -166,6 +167,7 @@ class _AuthScreenState extends State<AuthScreen>
         final token = response.data['data']['token'];
         await _storage.write(key: 'auth_token', value: token);
         await AccountSession.saveAuthMethod(AuthMethod.password);
+        WelcomeGift.offerFromRegister(response.data);
         unawaited(PushNotifications.registerDevice());
         if (mounted) context.go('/home');
       }
@@ -296,6 +298,7 @@ class _AuthScreenState extends State<AuthScreen>
 
       await _storage.write(key: 'auth_token', value: token);
       await AccountSession.saveAuthMethod(AuthMethod.google);
+      WelcomeGift.offerFromGoogle(responseData);
       unawaited(PushNotifications.registerDevice());
       if (mounted) context.go('/home');
     } on DioException catch (e) {
