@@ -42,13 +42,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
+    OfflineCoordinator.instance.serverDataVersion
+        .addListener(_onServerDataChanged);
     _loadData();
   }
 
   @override
   void dispose() {
+    OfflineCoordinator.instance.serverDataVersion
+        .removeListener(_onServerDataChanged);
     _loadDataFuture = null;
     super.dispose();
+  }
+
+  /// Des parties jouées hors ligne viennent d'être enregistrées par le
+  /// serveur : solde, XP et progression ont changé. Si un chargement est en
+  /// cours, il a pu partir avant l'envoi : on recharge après lui.
+  void _onServerDataChanged() {
+    if (!mounted) return;
+    final Future<void>? running = _loadDataFuture;
+    if (running == null) {
+      _loadData();
+      return;
+    }
+    running.whenComplete(() {
+      if (mounted) _loadData();
+    });
   }
 
   Future<void> _loadData() {

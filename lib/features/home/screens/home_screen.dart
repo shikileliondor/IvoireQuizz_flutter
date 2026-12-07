@@ -12,6 +12,7 @@ import '../../../core/config/api_config.dart';
 import '../../../core/format/compact_count.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/user/player_name.dart';
+import '../../offline/offline_coordinator.dart';
 import '../../quiz/screens/quiz_screen.dart' show activeQuizDraftNotifier;
 import '../../quiz/utils/logo_mode.dart';
 import '../utils/dashboard_counters.dart';
@@ -40,14 +41,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void initState() {
     super.initState();
     savedPseudoNotifier.addListener(_onPseudoSaved);
+    OfflineCoordinator.instance.serverDataVersion
+        .addListener(_onServerDataChanged);
     _loadData();
   }
 
   @override
   void dispose() {
     savedPseudoNotifier.removeListener(_onPseudoSaved);
+    OfflineCoordinator.instance.serverDataVersion
+        .removeListener(_onServerDataChanged);
     _loadDataFuture = null;
     super.dispose();
+  }
+
+  /// Des parties jouées hors ligne viennent d'être enregistrées par le
+  /// serveur : solde, XP et progression ont changé. Si un chargement est en
+  /// cours, il a pu partir avant l'envoi : on recharge après lui.
+  void _onServerDataChanged() {
+    if (!mounted) return;
+    final Future<void>? running = _loadDataFuture;
+    if (running == null) {
+      _loadData();
+      return;
+    }
+    running.whenComplete(() {
+      if (mounted) _loadData();
+    });
   }
 
   /// L'accueil reste en mémoire : on reprend le pseudo modifié dans le profil.
