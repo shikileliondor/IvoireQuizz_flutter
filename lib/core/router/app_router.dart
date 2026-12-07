@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/account/account_session.dart';
 import '../../features/account/screens/delete_account_screen.dart';
 import '../../features/auth/screens/auth_screen.dart';
 import '../../features/auth/screens/forgot_password_screen.dart';
@@ -20,6 +24,7 @@ import '../../features/profile/screens/profile_screen.dart';
 import '../../features/profile/screens/history_screen.dart';
 import '../../features/quiz/screens/quiz_screen.dart';
 import '../../features/result/screens/result_screen.dart';
+import '../../features/offline/offline_coordinator.dart';
 import '../notifications/push_notifications.dart';
 import '../links/auth_app_links.dart';
 import '../theme/app_theme.dart';
@@ -196,6 +201,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           final dynamic rawRuntime = payload['runtime'];
           return QuizScreen(
             mode: 'campaign',
+            offlineCampaign: payload['offline'] == true,
             campaignSessionId: int.tryParse(
               payload['session_id']?.toString() ?? '',
             ),
@@ -295,23 +301,180 @@ class SplashScreen extends StatelessWidget {
 // ══════════════════════════════════════════════
 //  MAIN SCREEN  (structure identique)
 // ══════════════════════════════════════════════
-class MainScreen extends StatelessWidget {
+class MainScreen extends StatefulWidget {
   const MainScreen({required this.navigationShell, super.key});
 
   final StatefulNavigationShell navigationShell;
 
   @override
+  State<MainScreen> createState() => _MainScreenState();
+}
+
+class _MainScreenState extends State<MainScreen> {
+  late final OfflineCoordinator _offline;
+
+  @override
+  void initState() {
+    super.initState();
+    _offline = OfflineCoordinator.instance;
+    _offline.messages.addListener(_showSyncMessages);
+    // Après une connexion : reprend l'envoi des parties en attente.
+    unawaited(_offline.resume());
+    _showSyncMessages();
+  }
+
+  @override
+  void dispose() {
+    _offline.messages.removeListener(_showSyncMessages);
+    super.dispose();
+  }
+
+  void _showSyncMessages() {
+    if (!mounted || _offline.messages.value.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      for (final message in _offline.takeMessages()) {
+        messenger.showSnackBar(SnackBar(content: Text(message)));
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: navigationShell,
-      bottomNavigationBar: _AnimatedNavBar(
-        selectedIndex: navigationShell.currentIndex,
-        onTap: (int index) {
-          navigationShell.goBranch(
-            index,
-            initialLocation: index == navigationShell.currentIndex,
+      body: AnimatedBuilder(
+        animation: Listenable.merge(
+          <Listenable>[
+            _offline.isOffline,
+            _offline.pendingCount,
+            _offline.sessionExpired,
+          ],
+        ),
+        child: widget.navigationShell,
+        builder: (context, shell) {
+          final bool offline = _offline.isOffline.value;
+          final int pending = _offline.pendingCount.value;
+          final bool expired = _offline.sessionExpired.value && pending > 0;
+          final bool showStrip = offline || pending > 0;
+          // Structure fixe : seul le bandeau apparaît ou disparaît, les
+          // onglets gardent leur état.
+          return Column(
+            children: <Widget>[
+              if (showStrip)
+                _ConnectionStrip(
+                  offline: offline,
+                  pending: pending,
+                  sessionExpired: expired,
+                ),
+              Expanded(
+                // Le bandeau occupe déjà la barre d'état : sans cela, chaque
+                // onglet ajoutait encore sa propre marge du haut (grand vide).
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: showStrip,
+                  child: shell!,
+                ),
+              ),
+            ],
           );
         },
+      ),
+      bottomNavigationBar: _AnimatedNavBar(
+        selectedIndex: widget.navigationShell.currentIndex,
+        onTap: (int index) {
+          if (_offline.isOffline.value && (index == 1 || index == 2)) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Connexion requise')),
+            );
+            return;
+          }
+          widget.navigationShell.goBranch(
+            index,
+            initialLocation: index == widget.navigationShell.currentIndex,
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ── Bandeau réseau : hors ligne et parties en attente d'envoi ─
+class _ConnectionStrip extends StatelessWidget {
+  const _ConnectionStrip({
+    required this.offline,
+    required this.pending,
+    this.sessionExpired = false,
+  });
+
+  final bool offline;
+  final int pending;
+
+  /// Le serveur a refusé le jeton : toucher le bandeau mène à la connexion.
+  final bool sessionExpired;
+
+  @override
+  Widget build(BuildContext context) {
+    final String parties = '$pending partie${pending > 1 ? 's' : ''}';
+    final String label = sessionExpired && !offline
+        ? 'Session expirée · touche ici pour te reconnecter et envoyer $parties'
+        : offline
+            ? pending > 0
+                ? 'Hors ligne · $parties en attente d’envoi'
+                : 'Hors ligne · tu peux continuer à jouer'
+            : '$parties en attente d’envoi';
+    final Color background =
+        offline ? AppColors.textDark : const Color(0xFFFFF3E8);
+    final Color foreground = offline ? Colors.white : AppColors.textDark;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: offline ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Semantics(
+        liveRegion: true,
+        button: sessionExpired && !offline,
+        child: GestureDetector(
+          onTap: sessionExpired && !offline
+              ? () async {
+                  final router = GoRouter.of(context);
+                  await AccountSession.clearCredentials();
+                  router.go('/auth');
+                }
+              : null,
+          child: Container(
+            width: double.infinity,
+            color: background,
+            padding: EdgeInsets.fromLTRB(
+              16,
+              MediaQuery.paddingOf(context).top + 8,
+              16,
+              8,
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  offline
+                      ? Icons.cloud_off_rounded
+                      : Icons.cloud_upload_outlined,
+                  size: 18,
+                  color: offline ? Colors.white : AppColors.orange,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: foreground,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

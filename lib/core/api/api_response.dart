@@ -18,9 +18,10 @@ class ApiResponse<T> {
     return ApiResponse<T>(
       success: json['success'] == true,
       message: json['message']?.toString() ?? '',
-      data: parseData != null && json.containsKey('data') && json['data'] != null
-          ? parseData(json['data'])
-          : null,
+      data:
+          parseData != null && json.containsKey('data') && json['data'] != null
+              ? parseData(json['data'])
+              : null,
       errors: json['errors'] is Map<String, dynamic>
           ? json['errors'] as Map<String, dynamic>
           : null,

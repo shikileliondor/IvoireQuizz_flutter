@@ -10,7 +10,8 @@ class SecureStorageService {
   static const String _onboardingKey = 'onboarding_done';
 
   Future<String?> getToken() => _storage.read(key: _tokenKey);
-  Future<void> setToken(String token) => _storage.write(key: _tokenKey, value: token);
+  Future<void> setToken(String token) =>
+      _storage.write(key: _tokenKey, value: token);
   Future<void> deleteToken() => _storage.delete(key: _tokenKey);
 
   Future<bool> isOnboardingDone() async {

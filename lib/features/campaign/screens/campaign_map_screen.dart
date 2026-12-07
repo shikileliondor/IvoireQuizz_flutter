@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/config/api_config.dart';
+import '../../offline/domain/network_errors.dart';
+import '../../offline/offline_coordinator.dart';
 
 const _campaignOrange = Color(0xFFF77F00);
 const _campaignInk = Color(0xFF1A1A2E);
@@ -39,6 +41,10 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
   Map<String, dynamic> _currentPosition = <String, dynamic>{};
   bool _isLoading = true;
   String? _error;
+
+  /// Carte construite depuis le paquet de la ville en cours (pas de réseau).
+  bool _offlineMap = false;
+  String? _offlineLives;
 
   Future<Dio> _dio() async {
     final token = await _storage.read(key: 'auth_token');
@@ -75,6 +81,8 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
             .map((region) => _stringMap(region))
             .toList();
         _currentPosition = position is Map ? _stringMap(position) : {};
+        _offlineMap = false;
+        _offlineLives = null;
         _isLoading = false;
       });
     } on _CampaignAuthException {
@@ -87,12 +95,14 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
         context.go('/auth');
         return;
       }
+      if (shouldPlayOffline(error) && await _loadOfflinePack()) return;
       if (!mounted) return;
       setState(() {
         _error = _apiMessage(error);
         _isLoading = false;
       });
     } catch (error) {
+      if (await _loadOfflinePack()) return;
       if (!mounted) return;
       setState(() {
         _error = error is FormatException
@@ -101,6 +111,30 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
         _isLoading = false;
       });
     }
+  }
+
+  Future<bool> _loadOfflinePack() async {
+    final map =
+        await OfflineCoordinator.instance.packs.offlineMap(DateTime.now());
+    if (map == null || !mounted) return false;
+    final city = map.city;
+    setState(() {
+      _regions = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': city['region_id'] ?? 0,
+          'name': 'Campagne hors ligne',
+          'is_unlocked': true,
+          'progress_percent': city['progress_percent'],
+          'cities': <Map<String, dynamic>>[city],
+        }
+      ];
+      _currentPosition = <String, dynamic>{};
+      _offlineMap = true;
+      _offlineLives = '${map.lives.lives}/${map.lives.maxLives} vies';
+      _isLoading = false;
+      _error = null;
+    });
+    return true;
   }
 
   String _apiMessage(DioException error) {
@@ -152,6 +186,8 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
         cityName: cityName,
         cityImageUrl: cityImageUrl,
         loadDetails: () async {
+          // Hors ligne, la fiche de la carte suffit.
+          if (_offlineMap) return level;
           final dio = await _dio();
           final response = await dio.get<dynamic>('/v1/levels/$id');
           final dynamic envelope = response.data;
@@ -177,7 +213,11 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
     if (!_bool(level['is_unlocked'])) return null;
     final id = _int(level['id'], -1);
     if (id < 0) return null;
+    if (_offlineMap || !OfflineCoordinator.instance.hasNetwork) {
+      return _offlineLevelSession(sheetContext, id);
+    }
     try {
+      await OfflineCoordinator.instance.syncBeforeGame();
       final dio = await _dio();
       final response = await dio.post<dynamic>(
         '/v1/levels/$id/start',
@@ -208,7 +248,15 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
         },
         'questions': questions,
       };
+    } on _CampaignAuthException {
+      if (mounted) context.go('/auth');
+      return null;
     } on DioException catch (error) {
+      // Seulement sans réseau ou serveur en panne : un refus du serveur
+      // (étape verrouillée, plus de vie…) vaut aussi hors ligne.
+      if (shouldPlayOffline(error)) {
+        return _offlineLevelSession(sheetContext, id);
+      }
       if (!sheetContext.mounted) return null;
       final dynamic body = error.response?.data;
       final String message = body is Map && body['message'] is String
@@ -231,6 +279,22 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
       );
       return null;
     }
+  }
+
+  /// Étape jouée sans réseau ; sinon la raison est affichée au joueur.
+  Future<Map<String, dynamic>?> _offlineLevelSession(
+    BuildContext sheetContext,
+    int levelId,
+  ) async {
+    final start = await OfflineCoordinator.instance.packs
+        .startOfflineLevel(levelId: levelId, now: DateTime.now());
+    if (start.session != null) return start.session;
+    if (sheetContext.mounted) {
+      ScaffoldMessenger.of(sheetContext).showSnackBar(
+        SnackBar(content: Text(start.message)),
+      );
+    }
+    return null;
   }
 
   Widget _buildLevel(Map<String, dynamic> level,
@@ -351,13 +415,16 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
       padding: const EdgeInsets.only(left: 12, right: 8, bottom: 6),
       child: ExpansionTile(
         key: PageStorageKey<String>('campaign-city-${city['id']}'),
+        // Pas de trait au-dessus et en dessous quand la ville est ouverte.
+        shape: const Border(),
+        collapsedShape: const Border(),
         tilePadding: const EdgeInsets.symmetric(horizontal: 8),
         leading: _cityImage(city['image_url']),
         title: Text(city['name']?.toString() ?? 'Ville',
             style: GoogleFonts.nunito(
                 fontWeight: FontWeight.w800, color: _campaignInk)),
         subtitle: Text(
-          '${cities.length} niveaux · '
+          '${cities.length} niveau${cities.length > 1 ? 'x' : ''} · '
           '${_bool(city['is_completed']) ? 'Terminée' : unlocked ? 'Accessible' : 'Verrouillée'}',
           style: GoogleFonts.nunito(fontSize: 12, color: _campaignMuted),
         ),
@@ -414,8 +481,12 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
         borderRadius: BorderRadius.circular(18),
         side: const BorderSide(color: _campaignLine),
       ),
+      clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         key: PageStorageKey<String>('campaign-region-${region['id']}'),
+        // La carte a déjà sa bordure arrondie : pas de traits droits en plus.
+        shape: const Border(),
+        collapsedShape: const Border(),
         leading: const _FallbackRegionIcon(),
         title: Text(region['name']?.toString() ?? 'Région',
             style: GoogleFonts.nunito(
@@ -423,7 +494,7 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
                 fontSize: 17,
                 color: _campaignInk)),
         subtitle: Text(
-          '${cities.length} villes · '
+          '${cities.length} ville${cities.length > 1 ? 's' : ''} · '
           '${_bool(region['is_completed']) ? 'Terminée' : _bool(region['is_unlocked']) ? 'Accessible' : 'Verrouillée'}',
           style: GoogleFonts.nunito(fontSize: 12, color: _campaignMuted),
         ),
@@ -537,7 +608,17 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> {
                     style: GoogleFonts.nunito(
                         fontSize: 12, color: _campaignMuted, height: 1.4),
                   ),
-                  if (_currentPosition.isNotEmpty)
+                  if (_offlineMap)
+                    Text(
+                      'Hors ligne : ta ville en cours'
+                      '${_offlineLives == null ? '' : ' · $_offlineLives'}',
+                      style: GoogleFonts.nunito(
+                        fontSize: 11,
+                        color: _campaignOrange,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    )
+                  else if (_currentPosition.isNotEmpty)
                     Text(
                       'Ta progression est synchronisée.',
                       style: GoogleFonts.nunito(
@@ -665,97 +746,100 @@ class _LevelDetailsSheetState extends State<_LevelDetailsSheet>
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
-        child: FutureBuilder<Map<String, dynamic>>(
-          future: _detailsFuture,
-          builder: (context, snapshot) {
-            final level = snapshot.data ?? widget.level;
-            final unlocked = _unlocked(level) && _unlocked(widget.level);
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                        color: _campaignLine,
-                        borderRadius: BorderRadius.circular(4)),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                _CampaignArrivalScene(
-                  cityName: _cityName(level),
-                  imageUrl: _cityImageUrl(level),
-                  levelName: level['name']?.toString() ?? 'Niveau Campagne',
-                ),
-                const SizedBox(height: 14),
-                _objectives(level)
-                    .animate()
-                    .fadeIn(duration: 400.ms, delay: 450.ms)
-                    .slideY(begin: .12, end: 0),
-                const SizedBox(height: 16),
-                if (snapshot.connectionState == ConnectionState.waiting)
-                  const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: CircularProgressIndicator(color: _campaignOrange),
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+          child: FutureBuilder<Map<String, dynamic>>(
+            future: _detailsFuture,
+            builder: (context, snapshot) {
+              final level = snapshot.data ?? widget.level;
+              final unlocked = _unlocked(level) && _unlocked(widget.level);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                          color: _campaignLine,
+                          borderRadius: BorderRadius.circular(4)),
                     ),
-                  )
-                else if (snapshot.hasError)
-                  Text(
-                    'Les détails ne sont pas disponibles. Les informations de la carte restent affichées.',
-                    style:
-                        GoogleFonts.nunito(color: _campaignMuted, fontSize: 13),
-                  )
-                else
-                  _summary(level)
-                      .animate()
-                      .fadeIn(duration: 400.ms, delay: 650.ms)
-                      .slideY(begin: .12, end: 0),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: ScaleTransition(
-                    scale: _buttonScale,
-                    child: FilledButton.icon(
-                      onPressed: !unlocked || _isStarting
-                          ? null
-                          : () async {
-                              setState(() => _isStarting = true);
-                              final session = await widget.startLevel(level);
-                              if (session != null && context.mounted) {
-                                Navigator.of(context).pop(session);
-                                return;
-                              }
-                              if (context.mounted) {
-                                setState(() => _isStarting = false);
-                              }
-                            },
-                      icon: _isStarting
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
-                            )
-                          : Icon(unlocked
-                              ? Icons.play_arrow_rounded
-                              : Icons.lock_outline_rounded),
-                      label: Text(
-                          unlocked ? 'Je suis prêt !' : 'Niveau verrouillé'),
-                      style: FilledButton.styleFrom(
-                          backgroundColor: _campaignOrange,
-                          disabledBackgroundColor: const Color(0xFFE5E7EB),
-                          foregroundColor: Colors.white),
-                    ).animate().fadeIn(duration: 350.ms),
                   ),
-                ),
-              ],
-            );
-          },
+                  const SizedBox(height: 18),
+                  _CampaignArrivalScene(
+                    cityName: _cityName(level),
+                    imageUrl: _cityImageUrl(level),
+                    levelName: level['name']?.toString() ?? 'Niveau Campagne',
+                  ),
+                  const SizedBox(height: 14),
+                  _objectives(level)
+                      .animate()
+                      .fadeIn(duration: 400.ms, delay: 450.ms)
+                      .slideY(begin: .12, end: 0),
+                  const SizedBox(height: 16),
+                  if (snapshot.connectionState == ConnectionState.waiting)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child:
+                            CircularProgressIndicator(color: _campaignOrange),
+                      ),
+                    )
+                  else if (snapshot.hasError)
+                    Text(
+                      'Les détails ne sont pas disponibles. Les informations de la carte restent affichées.',
+                      style: GoogleFonts.nunito(
+                          color: _campaignMuted, fontSize: 13),
+                    )
+                  else
+                    _summary(level)
+                        .animate()
+                        .fadeIn(duration: 400.ms, delay: 650.ms)
+                        .slideY(begin: .12, end: 0),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ScaleTransition(
+                      scale: _buttonScale,
+                      child: FilledButton.icon(
+                        onPressed: !unlocked || _isStarting
+                            ? null
+                            : () async {
+                                setState(() => _isStarting = true);
+                                final session = await widget.startLevel(level);
+                                if (session != null && context.mounted) {
+                                  Navigator.of(context).pop(session);
+                                  return;
+                                }
+                                if (context.mounted) {
+                                  setState(() => _isStarting = false);
+                                }
+                              },
+                        icon: _isStarting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white),
+                              )
+                            : Icon(unlocked
+                                ? Icons.play_arrow_rounded
+                                : Icons.lock_outline_rounded),
+                        label: Text(
+                            unlocked ? 'Je suis prêt !' : 'Niveau verrouillé'),
+                        style: FilledButton.styleFrom(
+                            backgroundColor: _campaignOrange,
+                            disabledBackgroundColor: const Color(0xFFE5E7EB),
+                            foregroundColor: Colors.white),
+                      ).animate().fadeIn(duration: 350.ms),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

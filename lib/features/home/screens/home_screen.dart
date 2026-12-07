@@ -428,80 +428,120 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final int score = (_user?['total_score'] as num?)?.toInt() ?? 0;
     final int coins = (_user?['coins'] as num?)?.toInt() ?? 0;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        children: <Widget>[
-          Container(
-            width: 46,
-            height: 46,
-            decoration: const BoxDecoration(
-              color: Color(0xFFF77F00),
-              shape: BoxShape.circle,
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              _getInitials(displayName),
-              style: GoogleFonts.nunito(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
+    final Widget avatar = Container(
+      width: 46,
+      height: 46,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF77F00),
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        _getInitials(displayName),
+        style: GoogleFonts.nunito(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+        ),
+      ),
+    );
+    final Widget greeting = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          'Bonjour,',
+          style: GoogleFonts.nunito(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textGray,
           ),
-          const SizedBox(width: 12),
-          // Le nom prend la place restante : les pastilles restent entières.
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  'Bonjour,',
-                  style: GoogleFonts.nunito(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textGray,
-                  ),
-                ),
-                Text(
-                  displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.nunito(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textDark,
-                  ),
-                ),
-              ],
-            ),
+        ),
+        Text(
+          displayName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.nunito(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textDark,
           ),
-          const SizedBox(width: 8),
+        ),
+      ],
+    );
+    List<Widget> chips({required bool expand}) => <Widget>[
           _buildBalanceChip(
             icon: Icons.emoji_events_rounded,
             value: compactCount(score),
             semanticLabel: '$score points',
             background: AppColors.pointBackground,
             foreground: AppColors.point,
+            expand: expand,
           ),
-          const SizedBox(width: 6),
           _buildBalanceChip(
             icon: Icons.star_rounded,
             value: compactCount(_totalStars),
             semanticLabel: '$_totalStars étoiles',
             background: AppColors.starBackground,
             foreground: AppColors.star,
+            // Le jaune des étoiles est illisible en texte sur fond clair.
+            textColor: const Color(0xFFA16207),
+            expand: expand,
           ),
-          const SizedBox(width: 6),
           _buildBalanceChip(
             icon: Icons.monetization_on_rounded,
             value: compactCount(coins),
             semanticLabel: '$coins pièces',
             background: AppColors.coinBackground,
             foreground: AppColors.coin,
+            expand: expand,
           ),
-        ],
+        ];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          // Sur une ligne, le pseudo doit garder assez de place à côté des
+          // trois pastilles ; sinon les pastilles passent dessous, en
+          // bandeau de largeurs égales.
+          if (constraints.maxWidth >= 380) {
+            return Row(
+              children: <Widget>[
+                avatar,
+                const SizedBox(width: 12),
+                Expanded(child: greeting),
+                const SizedBox(width: 8),
+                for (final Widget chip in chips(expand: false)) ...<Widget>[
+                  chip,
+                  const SizedBox(width: 6),
+                ],
+              ]..removeLast(),
+            );
+          }
+          final List<Widget> stretched = chips(expand: true);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  avatar,
+                  const SizedBox(width: 12),
+                  Expanded(child: greeting),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  for (int i = 0; i < stretched.length; i++) ...<Widget>[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(child: stretched[i]),
+                  ],
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -512,27 +552,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required String semanticLabel,
     required Color background,
     required Color foreground,
+    Color? textColor,
+    bool expand = false,
   }) {
     return Semantics(
       label: semanticLabel,
       excludeSemantics: true,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: expand ? 8 : 6,
+        ),
         decoration: BoxDecoration(
           color: background,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
             Icon(icon, size: 17, color: foreground),
             const SizedBox(width: 4),
-            Text(
-              value,
-              style: GoogleFonts.nunito(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                color: foreground,
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.nunito(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: textColor ?? foreground,
+                ),
               ),
             ),
           ],
@@ -976,13 +1026,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               GestureDetector(
                 onTap: () => context.push('/result', extra: session),
-                child: Text(
-                  'Voir le détail →',
-                  style: GoogleFonts.nunito(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFFF77F00),
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      'Voir le détail',
+                      style: GoogleFonts.nunito(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFFF77F00),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 15,
+                      color: Color(0xFFF77F00),
+                    ),
+                  ],
                 ),
               ),
             ],

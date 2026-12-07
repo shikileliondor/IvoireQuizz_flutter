@@ -500,7 +500,8 @@ class _Dot extends StatelessWidget {
           border: borderColor != null ? Border.all(color: borderColor!) : null,
           boxShadow: [
             BoxShadow(
-              color: color.withValues(alpha: color == Colors.white ? 0.08 : 0.22),
+              color:
+                  color.withValues(alpha: color == Colors.white ? 0.08 : 0.22),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -640,8 +641,8 @@ class _Ornament extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration:
-          BoxDecoration(color: color.withValues(alpha: 0.68), shape: BoxShape.circle),
+      decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.68), shape: BoxShape.circle),
     );
   }
 }

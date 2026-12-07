@@ -569,9 +569,15 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
               dividerColor: Colors.transparent,
               labelColor: Colors.white,
               unselectedLabelColor: _textGray,
+              // Marges réduites : « Cette semaine » était tronqué en 360 dp.
+              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
               labelStyle: GoogleFonts.nunito(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
+              ),
+              unselectedLabelStyle: GoogleFonts.nunito(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
               ),
               tabs: const <Widget>[
                 Tab(text: 'Général'),

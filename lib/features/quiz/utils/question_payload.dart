@@ -54,11 +54,18 @@ String? questionImageUrl(Map<String, dynamic> question) {
   return null;
 }
 
+/// Fichier de l'image gardé sur le téléphone (campagne hors ligne).
+String? questionLocalImagePath(Map<String, dynamic> question) {
+  final String path = question['local_image_path']?.toString().trim() ?? '';
+  return path.isEmpty ? null : path;
+}
+
 /// Une question déclarée comme image conserve sa zone visuelle même lorsque
 /// l'API n'a pas fourni d'URL exploitable, afin d'afficher un fallback clair.
 bool isImageQuestion(Map<String, dynamic> question) =>
     question['type']?.toString().trim().toLowerCase() == 'image' ||
-    questionImageUrl(question) != null;
+    questionImageUrl(question) != null ||
+    questionLocalImagePath(question) != null;
 
 Map<String, dynamic> quizQuestionQuery({
   required String mode,

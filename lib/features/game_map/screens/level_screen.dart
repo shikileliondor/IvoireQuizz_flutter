@@ -25,8 +25,9 @@ class LevelScreen extends ConsumerWidget {
         ),
       ),
       body: levelAsync.when(
-        data: (level) => Padding(
-          padding: const EdgeInsets.all(24),
+        data: (level) => SingleChildScrollView(
+          padding:
+              EdgeInsets.all(MediaQuery.sizeOf(context).width < 360 ? 16 : 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -65,7 +66,8 @@ class LevelScreen extends ConsumerWidget {
                 const SizedBox(height: 8),
                 Center(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: const BoxDecoration(
                       color: AppColors.orange,
                       borderRadius: BorderRadius.all(Radius.circular(20)),
@@ -84,16 +86,19 @@ class LevelScreen extends ConsumerWidget {
               const SizedBox(height: 32),
               _InfoRow(label: 'Questions', value: '${level.totalQuestions}'),
               const SizedBox(height: 12),
-              _InfoRow(label: 'Difficulté', value: _difficultyLabel(level.difficulty)),
+              _InfoRow(
+                  label: 'Difficulté',
+                  value: _difficultyLabel(level.difficulty)),
               const SizedBox(height: 12),
               _InfoRow(label: 'Score minimum', value: '${level.minScore} pts'),
-              const Spacer(),
+              const SizedBox(height: 32),
               SizedBox(
                 width: double.infinity,
                 height: 56,
                 child: ElevatedButton.icon(
                   onPressed: () => context.push('/quiz/$levelId'),
-                  icon: const Icon(Icons.play_arrow_rounded, color: Colors.white),
+                  icon:
+                      const Icon(Icons.play_arrow_rounded, color: Colors.white),
                   label: Text(
                     'Lancer la partie',
                     style: GoogleFonts.nunito(
@@ -119,7 +124,8 @@ class LevelScreen extends ConsumerWidget {
           child: CircularProgressIndicator(color: AppColors.orange),
         ),
         error: (e, _) => Center(
-          child: Text(e.toString(), style: GoogleFonts.nunito(color: AppColors.textGray)),
+          child: Text(e.toString(),
+              style: GoogleFonts.nunito(color: AppColors.textGray)),
         ),
       ),
     );
@@ -127,10 +133,14 @@ class LevelScreen extends ConsumerWidget {
 
   String _difficultyLabel(int d) {
     switch (d) {
-      case 1: return 'Facile';
-      case 2: return 'Moyen';
-      case 3: return 'Difficile';
-      default: return 'Niveau $d';
+      case 1:
+        return 'Facile';
+      case 2:
+        return 'Moyen';
+      case 3:
+        return 'Difficile';
+      default:
+        return 'Niveau $d';
     }
   }
 }
@@ -150,15 +160,22 @@ class _InfoRow extends StatelessWidget {
         border: Border.all(color: AppColors.neutral),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: GoogleFonts.nunito(fontSize: 14, color: AppColors.textGray)),
-          Text(
-            value,
-            style: GoogleFonts.nunito(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textDark,
+          Expanded(
+            child: Text(label,
+                style: GoogleFonts.nunito(
+                    fontSize: 14, color: AppColors.textGray)),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: GoogleFonts.nunito(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textDark,
+              ),
             ),
           ),
         ],

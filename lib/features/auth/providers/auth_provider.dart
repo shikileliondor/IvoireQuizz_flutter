@@ -77,4 +77,5 @@ class AuthNotifier extends AsyncNotifier<User?> {
   }
 }
 
-final authProvider = AsyncNotifierProvider<AuthNotifier, User?>(AuthNotifier.new);
+final authProvider =
+    AsyncNotifierProvider<AuthNotifier, User?>(AuthNotifier.new);

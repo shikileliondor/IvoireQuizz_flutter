@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/config/api_config.dart';
+import '../../offline/offline_coordinator.dart';
 import '../../../core/notifications/push_notifications.dart';
 import '../../../core/user/player_name.dart';
 import '../widgets/profile_menu.dart';
@@ -176,6 +177,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _logout() async {
+    final offline = OfflineCoordinator.instance;
+    await offline.syncBeforeGame();
+    final int pending = await offline.queue.count();
+    if (pending > 0 && mounted) {
+      final String parties = '$pending partie${pending > 1 ? 's' : ''}';
+      final bool? confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Parties non envoyées'),
+          content: Text(
+            '$parties jouée${pending > 1 ? 's' : ''} hors ligne '
+            '${pending > 1 ? 'ne sont' : 'n’est'} pas encore '
+            'envoyée${pending > 1 ? 's' : ''}. Si tu te déconnectes '
+            'maintenant, ${pending > 1 ? 'elles seront perdues' : 'elle sera perdue'}.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Annuler'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Se déconnecter'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
     if (mounted) {
       setState(() => _isLoggingOut = true);
     }
@@ -192,6 +222,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       debugPrint('LOGOUT ERROR: $e');
     } finally {
       await _storage.deleteAll();
+      // La file et les paquets hors ligne appartiennent à ce joueur.
+      await OfflineCoordinator.instance.clearUserData();
       if (mounted) context.go('/auth');
     }
   }
@@ -423,7 +455,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildUnverifiedEmailBanner() => Container(
         key: const Key('email-unverified-banner'),
         margin: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
         decoration: BoxDecoration(
           color: const Color(0xFFFFF3E8),
           borderRadius: BorderRadius.circular(14),
@@ -433,11 +465,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: <Widget>[
             const Icon(Icons.mark_email_unread_outlined, color: _orange),
             const SizedBox(width: 10),
-            const Expanded(
-              child: Text('Votre adresse email n’est pas encore vérifiée.'),
+            Expanded(
+              child: Text(
+                'Votre adresse email n’est pas encore vérifiée.',
+                style: GoogleFonts.nunito(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: _textDark,
+                  height: 1.3,
+                ),
+              ),
             ),
+            const SizedBox(width: 4),
             TextButton(
               onPressed: _isResendingVerification ? null : _resendVerification,
+              style: TextButton.styleFrom(
+                foregroundColor: _orange,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                textStyle: GoogleFonts.nunito(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
               child: Text(_isResendingVerification ? 'Envoi…' : 'Renvoyer'),
             ),
           ],
@@ -736,17 +785,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     fontWeight: FontWeight.w900,
                     color: _textDark)),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _buildCompactStat('Parties', '$gamesPlayed')),
-                Expanded(
-                    child: _buildCompactStat('Meilleur score', '$bestScore')),
-                Expanded(
-                    child: _buildCompactStat(
-                        'Réussite', '${successRate.toStringAsFixed(0)}%')),
-                Expanded(
-                    child: _buildCompactStat('Score total', '$totalScore')),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.maxWidth < 390 ? 2 : 4;
+                final width =
+                    (constraints.maxWidth - (columns - 1) * 8) / columns;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 12,
+                  children: [
+                    SizedBox(
+                      width: width,
+                      child: _buildCompactStat('Parties', '$gamesPlayed'),
+                    ),
+                    SizedBox(
+                      width: width,
+                      child: _buildCompactStat('Meilleur score', '$bestScore'),
+                    ),
+                    SizedBox(
+                      width: width,
+                      child: _buildCompactStat(
+                        'Réussite',
+                        '${successRate.toStringAsFixed(0)}%',
+                      ),
+                    ),
+                    SizedBox(
+                      width: width,
+                      child: _buildCompactStat('Score total', '$totalScore'),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ),

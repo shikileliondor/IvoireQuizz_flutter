@@ -24,7 +24,8 @@ class ResultScreen extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  const Icon(Icons.emoji_events_rounded, color: AppColors.gold, size: 56),
+                  const Icon(Icons.emoji_events_rounded,
+                      color: AppColors.gold, size: 56),
                   const SizedBox(height: 12),
                   Text(
                     '$score / $total',
@@ -35,7 +36,9 @@ class ResultScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    score >= (total / 2) ? 'Bravo ! Continue comme ça.' : 'Bien joué ! Tu peux faire encore mieux.',
+                    score >= (total / 2)
+                        ? 'Bravo ! Continue comme ça.'
+                        : 'Bien joué ! Tu peux faire encore mieux.',
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 16),

@@ -40,8 +40,14 @@ class ResultScreen extends StatelessWidget {
     final ResultRewards rewards = ResultRewards.fromResultData(resultData);
     final String categoryName = resultData['category']?['name'] ?? 'Quiz mixte';
     final List answers = resultData['answers'] ?? [];
-    final ResultOutcome outcome =
-        ResultOutcome.fromScore(correctAnswers, totalQuestions);
+    final dynamic campaignPassed = resultData['campaign_passed'];
+    final ResultOutcome outcome = campaignPassed is bool
+        ? ResultOutcome.forCampaign(
+            passed: campaignPassed,
+            correct: correctAnswers,
+            total: totalQuestions,
+          )
+        : ResultOutcome.fromScore(correctAnswers, totalQuestions);
     final bool showConfetti =
         outcome.celebrates && !MediaQuery.of(context).disableAnimations;
 
@@ -53,19 +59,6 @@ class ResultScreen extends StatelessWidget {
             child: SingleChildScrollView(
               child: Column(
                 children: [
-                  if (resultData['offline'] == true)
-                    Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFF3E8),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Text(
-                        'Partie hors ligne : résultat enregistré sur cet appareil, non compté dans le classement.',
-                      ),
-                    ),
                   if (resultData['challenge_code'] != null)
                     _ChallengeStatus(
                       code: resultData['challenge_code'].toString(),
@@ -79,7 +72,10 @@ class ResultScreen extends StatelessWidget {
                     correctAnswers: correctAnswers,
                     totalQuestions: totalQuestions,
                     categoryName: categoryName,
+                    outcome: campaignPassed is bool ? outcome : null,
                   ),
+                  if (resultData['offline'] == true)
+                    _OfflineNotice(message: offlineResultNotice(resultData)),
                   _buildScoreCard(
                       correctAnswers, totalScore, bonusScore, baseScore),
                   if (!rewards.isEmpty) _buildRewardsCard(rewards),
@@ -206,7 +202,6 @@ class ResultScreen extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
@@ -231,8 +226,9 @@ class ResultScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                const SizedBox(width: 6),
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(bottom: 6),
                   child: Text(
                     'pts',
                     style: GoogleFonts.nunito(
@@ -622,6 +618,65 @@ class _ChallengeStatusState extends State<_ChallengeStatus> {
       child: Text(completed
           ? 'Défi ${widget.code} terminé · scores : ${_challengerScore ?? 0} — ${_opponentScore ?? 0}'
           : 'Score envoyé · ${_challengerScore ?? '—'} — ${_opponentScore ?? '—'} · en attente de votre ami.'),
+    );
+  }
+}
+
+/// Partie jouée sans réseau : le serveur confirmera pièces et XP à l'envoi.
+/// Mention d'une partie jouée hors ligne : rien n'est définitif tant que le
+/// serveur n'a pas reçu la partie.
+String offlineResultNotice(Map<String, dynamic> resultData) {
+  const String confirm = 'Récompenses confirmées à la prochaine connexion.';
+  final dynamic passed = resultData['campaign_passed'];
+  if (passed is! bool) return 'Partie jouée hors ligne. $confirm';
+  final num? threshold = parseScoreValue(resultData['passing_score']);
+  final String need = threshold == null ? '' : ' (il fallait $threshold %)';
+  if (passed) {
+    return 'Étape réussie hors ligne$need : la suivante est débloquée sur ce '
+        'téléphone. $confirm';
+  }
+  final int? lives = parseScoreValue(resultData['lives_left']);
+  final String left = lives == null
+      ? 'Une vie en moins.'
+      : lives <= 0
+          ? 'Plus de vie pour le moment.'
+          : 'Une vie en moins : il t’en reste $lives.';
+  return 'Étape perdue$need. $left Résultat confirmé à la prochaine connexion.';
+}
+
+class _OfflineNotice extends StatelessWidget {
+  const _OfflineNotice({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF3E8),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFFD8B0)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.cloud_upload_outlined, color: _orange, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              message,
+              style: GoogleFonts.nunito(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: _textDark,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

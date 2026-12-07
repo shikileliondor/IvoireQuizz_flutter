@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -19,6 +20,7 @@ class QuestionImage extends StatelessWidget {
     super.key,
     required this.url,
     required this.status,
+    this.localPath,
     this.onRetry,
     this.isLogo = false,
     this.isCompact = false,
@@ -36,6 +38,9 @@ class QuestionImage extends StatelessWidget {
       isLogo ? _minLogoSize : _minPhotoHeight;
 
   final String? url;
+
+  /// Fichier gardé sur le téléphone : affiché à la place de [url].
+  final String? localPath;
   final QuestionImageStatus status;
 
   /// `null` masque le bouton « Réessayer ».
@@ -106,13 +111,25 @@ class QuestionImage extends StatelessWidget {
       case QuestionImageStatus.failed:
         return _unavailable(context);
       case QuestionImageStatus.ready:
+        final String label =
+            isLogo ? 'Logo à identifier' : 'Image de la question';
+        if (localPath != null) {
+          return Image.file(
+            File(localPath!),
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+            gaplessPlayback: true,
+            semanticLabel: label,
+            errorBuilder: (context, error, stack) => _unavailable(context),
+          );
+        }
         if (url == null) return _unavailable(context);
         return Image.network(
           url!,
           fit: BoxFit.contain,
           filterQuality: FilterQuality.medium,
           gaplessPlayback: true,
-          semanticLabel: isLogo ? 'Logo à identifier' : 'Image de la question',
+          semanticLabel: label,
           errorBuilder: (context, error, stack) => _unavailable(context),
         );
     }

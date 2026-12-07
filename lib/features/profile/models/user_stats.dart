@@ -31,7 +31,10 @@ class UserStats {
       bestScore: (json['best_score'] as num?)?.toInt() ?? 0,
       successRate: (json['success_rate'] as num?)?.toDouble() ?? 0.0,
       byCategory: rawCats is List
-          ? rawCats.whereType<Map<String, dynamic>>().map(CategoryStat.fromJson).toList()
+          ? rawCats
+              .whereType<Map<String, dynamic>>()
+              .map(CategoryStat.fromJson)
+              .toList()
           : const [],
     );
   }

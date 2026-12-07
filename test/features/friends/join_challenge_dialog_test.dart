@@ -9,7 +9,8 @@ void main() {
       home: Builder(
         builder: (context) => Scaffold(
           body: TextButton(
-            onPressed: () async => result = await showJoinChallengeDialog(context),
+            onPressed: () async =>
+                result = await showJoinChallengeDialog(context),
             child: const Text('Code défi'),
           ),
         ),

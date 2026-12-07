@@ -93,16 +93,23 @@ class SessionResult {
 
     return SessionResult(
       correctAnswers: (session['correct_answers'] as num?)?.toInt() ??
-          (json['correct_answers'] as num?)?.toInt() ?? 0,
+          (json['correct_answers'] as num?)?.toInt() ??
+          0,
       totalQuestions: (session['total_questions'] as num?)?.toInt() ?? 10,
-      score: (session['score'] as num?)?.toInt() ?? (json['score'] as num?)?.toInt() ?? 0,
+      score: (session['score'] as num?)?.toInt() ??
+          (json['score'] as num?)?.toInt() ??
+          0,
       bonusScore: (json['bonus_score'] as num?)?.toInt() ?? 0,
       totalScore: (session['total_score'] as num?)?.toInt() ??
-          (json['total_score'] as num?)?.toInt() ?? 0,
+          (json['total_score'] as num?)?.toInt() ??
+          0,
       categoryName: catName,
       mode: session['mode']?.toString() ?? json['mode']?.toString() ?? 'level',
       answers: rawAnswers is List
-          ? rawAnswers.whereType<Map<String, dynamic>>().map(SessionAnswer.fromJson).toList()
+          ? rawAnswers
+              .whereType<Map<String, dynamic>>()
+              .map(SessionAnswer.fromJson)
+              .toList()
           : const [],
       rewards: rawRewards is Map<String, dynamic>
           ? SessionRewards.fromJson(rawRewards)

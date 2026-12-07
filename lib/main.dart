@@ -10,6 +10,7 @@ import 'core/notifications/push_notifications.dart';
 import 'core/links/auth_app_links.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'features/offline/offline_coordinator.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +28,7 @@ Future<void> main() async {
   appReduceMotion.value = reduceMotion;
   await AppAudioController.instance.initialize();
   runApp(const ProviderScope(child: IvoireQuizApp()));
+  unawaited(OfflineCoordinator.instance.start());
   // Après l'affichage : n'allonge pas le démarrage et la demande
   // d'autorisation de notifications apparaît par-dessus l'app.
   unawaited(PushNotifications.init());
@@ -58,6 +60,7 @@ class _IvoireQuizAppState extends ConsumerState<IvoireQuizApp> {
   @override
   void dispose() {
     unawaited(authAppLinks.dispose());
+    unawaited(OfflineCoordinator.instance.dispose());
     super.dispose();
   }
 

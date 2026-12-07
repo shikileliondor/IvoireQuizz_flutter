@@ -34,6 +34,19 @@ enum ResultOutcome {
     return ResultOutcome.defeat;
   }
 
+  /// Étape de campagne : la victoire dépend du seuil de l'étape
+  /// (`passing_score`), pas seulement de la part de bonnes réponses.
+  static ResultOutcome forCampaign({
+    required bool passed,
+    required int correct,
+    required int total,
+  }) {
+    if (!passed) return ResultOutcome.defeat;
+    return total > 0 && correct >= total
+        ? ResultOutcome.perfect
+        : ResultOutcome.victory;
+  }
+
   bool get celebrates =>
       this == ResultOutcome.perfect || this == ResultOutcome.victory;
 
@@ -83,11 +96,15 @@ class ResultCelebrationHeader extends StatefulWidget {
     required this.correctAnswers,
     required this.totalQuestions,
     required this.categoryName,
+    this.outcome,
   });
 
   final int correctAnswers;
   final int totalQuestions;
   final String categoryName;
+
+  /// Issue imposée (étape de campagne) ; sinon déduite du score.
+  final ResultOutcome? outcome;
 
   @override
   State<ResultCelebrationHeader> createState() =>
@@ -98,7 +115,7 @@ class _ResultCelebrationHeaderState extends State<ResultCelebrationHeader> {
   static const int _firstStarMs = 950;
   static const int _starStepMs = 260;
 
-  late final ResultOutcome _outcome =
+  late final ResultOutcome _outcome = widget.outcome ??
       ResultOutcome.fromScore(widget.correctAnswers, widget.totalQuestions);
   late final int _stars =
       resultStars(widget.correctAnswers, widget.totalQuestions);

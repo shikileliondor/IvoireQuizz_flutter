@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/audio/app_audio_controller.dart';
 import '../../../core/config/api_config.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../offline/data/offline_pack_service.dart';
+import '../../offline/domain/network_errors.dart';
+import '../../offline/domain/offline_rules.dart';
+import '../../offline/offline_coordinator.dart';
 import '../models/quiz_runtime.dart';
 import '../utils/logo_mode.dart';
 import '../utils/question_payload.dart';
@@ -40,6 +45,7 @@ class QuizScreen extends StatefulWidget {
   final Map<String, dynamic>? campaignLevel;
   final Map<String, dynamic>? campaignRuntime;
   final List<Map<String, dynamic>>? campaignQuestions;
+  final bool offlineCampaign;
   const QuizScreen({
     super.key,
     this.categoryId,
@@ -50,6 +56,7 @@ class QuizScreen extends StatefulWidget {
     this.campaignLevel,
     this.campaignRuntime,
     this.campaignQuestions,
+    this.offlineCampaign = false,
     required this.mode,
   });
 
@@ -95,6 +102,33 @@ class _QuizScreenState extends State<QuizScreen> {
   List<Map<String, dynamic>> _answers = [];
   static const _storage = FlutterSecureStorage();
 
+  /// Client HTTP de la partie en cours : le jeton n'est lu qu'une fois et la
+  /// connexion reste ouverte d'une réponse à l'autre.
+  Future<Dio>? _gameDioFuture;
+  Dio? _gameDioClient;
+
+  Future<Dio> _gameDio() => _gameDioFuture ??= () async {
+        final token = await _storage.read(key: 'auth_token');
+        if (token == null || token.isEmpty) {
+          _gameDioFuture = null;
+          throw StateError('Session expirée. Reconnecte-toi.');
+        }
+        return _gameDioClient = ApiConfig.createDio(
+          authToken: token,
+          keepConnectionFor: const Duration(seconds: 60),
+        );
+      }();
+
+  /// Ouvre la connexion pendant que le joueur lit la première question :
+  /// la première réponse n'a plus à l'établir.
+  Future<void> _warmUpGameConnection(int sessionId) async {
+    try {
+      await (await _gameDio()).get<dynamic>('/v1/game-sessions/$sessionId');
+    } catch (_) {
+      // Simple préparation : la réponse reste envoyée normalement.
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -102,10 +136,16 @@ class _QuizScreenState extends State<QuizScreen> {
     final saved = widget.resumeData;
     _categorySlug = widget.categorySlug ?? saved?['category_slug']?.toString();
     _logoGame = _categorySlug == logoCategorySlug;
-    if (widget.campaignSessionId != null && widget.campaignQuestions != null) {
+    if (widget.mode == 'campaign' && widget.campaignQuestions != null) {
       _activeSessionId = widget.campaignSessionId;
+      _offlineGame = widget.offlineCampaign;
       _applyRuntimeConfig(widget.campaignRuntime ?? widget.campaignLevel);
-      unawaited(_refreshCoinsFromApi());
+      // Hors ligne, indices et passes sont masqués : pas besoin du solde.
+      if (!widget.offlineCampaign) unawaited(_refreshCoinsFromApi());
+      final int? sessionId = widget.campaignSessionId;
+      if (sessionId != null && !widget.offlineCampaign) {
+        unawaited(_warmUpGameConnection(sessionId));
+      }
       _questions = widget.campaignQuestions!
           .asMap()
           .entries
@@ -174,6 +214,22 @@ class _QuizScreenState extends State<QuizScreen> {
 
   int? _asInt(dynamic value) =>
       value is int ? value : int.tryParse(value?.toString() ?? '');
+
+  /// Temps accordé pour la question [questionId] (`time_limit`, ou le temps
+  /// du chrono).
+  int _durationOfQuestion(dynamic questionId) {
+    for (final question in _questions) {
+      if (question['id'] == questionId) {
+        return questionDurationForMode(
+          question,
+          mode: widget.mode,
+          serverSecondsPerQuestion: _serverSecondsPerQuestion,
+          fallback: _questionDuration,
+        );
+      }
+    }
+    return _questionDuration;
+  }
 
   void _applyRuntimeConfig(dynamic payload) {
     final config = QuizRuntimeConfig.fromPayload(payload);
@@ -250,6 +306,7 @@ class _QuizScreenState extends State<QuizScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _gameDioClient?.close();
     super.dispose();
   }
 
@@ -276,7 +333,16 @@ class _QuizScreenState extends State<QuizScreen> {
         return;
       }
 
+      final offline = OfflineCoordinator.instance;
+      // Sans réseau du tout, la partie part du paquet sans attendre l'échec
+      // des requêtes. Les défis demandent toujours le serveur.
+      if (widget.challengeCode == null && !offline.hasNetwork) {
+        await _loadOfflineQuestions();
+        return;
+      }
       final dio = ApiConfig.createDio(authToken: token);
+      // Les parties jouées hors ligne partent avant d'en ouvrir une en ligne.
+      await offline.syncBeforeGame();
       unawaited(_refreshCoinsFromApi());
 
       if (widget.challengeCode != null) {
@@ -337,27 +403,6 @@ class _QuizScreenState extends State<QuizScreen> {
           .whereType<Map<String, dynamic>>()
           .toList();
 
-      if (questions.isNotEmpty) {
-        final prefs = await SharedPreferences.getInstance();
-        final cacheKey = 'quiz_cache_${widget.categoryId}_${widget.mode}';
-        // Les questions à image (logos…) ne sont pas gardées pour le hors
-        // ligne : un logo retiré doit disparaître sans mise à jour de l'app.
-        final safeQuestions = questions
-            .where((question) => questionImageUrl(question) == null)
-            .map((question) {
-          final copy = Map<String, dynamic>.from(question);
-          copy['options'] = _optionsOf(copy)
-              .map((option) => Map<String, dynamic>.from(option))
-              .toList();
-          return copy;
-        }).toList();
-        if (safeQuestions.isEmpty) {
-          await prefs.remove(cacheKey);
-        } else {
-          await prefs.setString(cacheKey, jsonEncode(safeQuestions));
-        }
-      }
-
       debugPrint('QUESTIONS PAYLOAD TYPE: ${list.runtimeType}');
       debugPrint('QUESTIONS: ${questions.length}');
 
@@ -395,13 +440,28 @@ class _QuizScreenState extends State<QuizScreen> {
       }
       if (e.response?.statusCode == 401) {
         await _loadOfflineQuestions();
-        if (!_offlineGame) {
+        if (_offlineGame) {
+          // La partie sera envoyée après la reconnexion.
+          OfflineCoordinator.instance.markSessionExpired();
+        } else {
           await _storage.delete(key: 'auth_token');
           if (mounted) context.go('/auth');
         }
         return;
       }
-      await _loadOfflineQuestions();
+      if (shouldPlayOffline(e)) {
+        await _loadOfflineQuestions();
+        return;
+      }
+      // Refus du serveur (quiz du jour déjà joué…) : il vaut aussi hors ligne.
+      if (!mounted) return;
+      final dynamic body = e.response?.data;
+      setState(() {
+        _isLoading = false;
+        _questionLoadError = body is Map && body['message'] is String
+            ? body['message'] as String
+            : 'Impossible de charger les questions. Réessaie.';
+      });
     } catch (e) {
       debugPrint('ERROR: $e');
       if (widget.challengeCode != null) {
@@ -419,35 +479,36 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Future<void> _loadOfflineQuestions() async {
-    final prefs = await SharedPreferences.getInstance();
-    final cached =
-        prefs.getString('quiz_cache_${widget.categoryId}_${widget.mode}');
-    if (cached == null) {
-      if (mounted) setState(() => _isLoading = false);
-      return;
-    }
-    final decoded = jsonDecode(cached);
-    if (decoded is! List) {
-      if (mounted) setState(() => _isLoading = false);
-      return;
-    }
-    final questions = decoded
+    final game = await OfflineCoordinator.instance.packs.quickGame(
+      mode: widget.mode,
+      categoryId: widget.categoryId,
+    );
+    final questions = game.questions
         .asMap()
         .entries
         .map((entry) => _normalizeQuestion(entry.value, entry.key))
         .whereType<Map<String, dynamic>>()
-        // Anciens caches : les images ne sont pas disponibles hors ligne.
-        .where((question) => questionImageUrl(question) == null)
         .toList();
     if (!mounted) return;
     if (questions.isEmpty) {
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        _questionLoadError = game.unavailableMessage ??
+            'Aucune question n’est disponible hors ligne.';
+      });
       return;
     }
     setState(() {
       _questions = questions;
       _offlineGame = true;
       _isLoading = false;
+      _questionLoadError = null;
+      // Mode chrono : le temps par question du paquet (`chrono_seconds`).
+      if (game.secondsPerQuestion != null) {
+        _serverSecondsPerQuestion = game.secondsPerQuestion;
+        _questionDuration = game.secondsPerQuestion!;
+        _timeLeft = _questionDuration;
+      }
     });
     _beginQuestion();
   }
@@ -481,7 +542,9 @@ class _QuizScreenState extends State<QuizScreen> {
     }
 
     final question = _stringKeyMap(json);
-    final dynamic rawOptions = widget.campaignSessionId != null
+    // Campagne (en ligne comme hors ligne) : les réponses s'appellent
+    // `answers`.
+    final dynamic rawOptions = widget.mode == 'campaign'
         ? (question['options'] ?? question['answers'])
         : question['options'];
     final options = _normalizeOptions(rawOptions);
@@ -592,9 +655,9 @@ class _QuizScreenState extends State<QuizScreen> {
   /// image affichée, s'il y en a une.
   void _beginQuestion() {
     final Map<String, dynamic> question = _questions[_currentIndex];
-    final String? url = questionImageUrl(question);
+    final ImageProvider? image = _questionImage(question);
     _imageAttempts = 0;
-    if (url == null) {
+    if (image == null) {
       setState(() => _imageStatus = isImageQuestion(question)
           ? QuestionImageStatus.failed
           : QuestionImageStatus.ready);
@@ -602,12 +665,20 @@ class _QuizScreenState extends State<QuizScreen> {
       _precacheNextImage();
       return;
     }
-    unawaited(_loadCurrentImage(url));
+    unawaited(_loadCurrentImage(image));
   }
 
-  Future<void> _loadCurrentImage(String url) async {
+  /// Image gardée sur le téléphone (campagne hors ligne), sinon l'adresse
+  /// du serveur.
+  ImageProvider? _questionImage(Map<String, dynamic> question) {
+    final String? path = questionLocalImagePath(question);
+    if (path != null) return FileImage(File(path));
+    final String? url = questionImageUrl(question);
+    return url == null ? null : NetworkImage(url);
+  }
+
+  Future<void> _loadCurrentImage(ImageProvider image) async {
     final int index = _currentIndex;
-    final NetworkImage image = NetworkImage(url);
     // Un nouvel essai repart du réseau plutôt que de l'échec gardé en cache.
     if (_imageAttempts > 0) await image.evict();
     if (!mounted) return;
@@ -633,9 +704,9 @@ class _QuizScreenState extends State<QuizScreen> {
   void _precacheNextImage() {
     final int next = _currentIndex + 1;
     if (next >= _questions.length) return;
-    final String? url = questionImageUrl(_questions[next]);
-    if (url == null) return;
-    unawaited(precacheImage(NetworkImage(url), context, onError: (_, __) {}));
+    final ImageProvider? image = _questionImage(_questions[next]);
+    if (image == null) return;
+    unawaited(precacheImage(image, context, onError: (_, __) {}));
   }
 
   void _startTimer({bool reset = true}) {
@@ -683,13 +754,19 @@ class _QuizScreenState extends State<QuizScreen> {
       return;
     }
     _stopTimer();
-    if (widget.campaignSessionId != null) {
+    if (widget.campaignSessionId != null && !widget.offlineCampaign) {
       _submitCampaignAnswer(optionId);
       return;
     }
     final responseTime = _questionDuration - _timeLeft;
     final question = _questions[_currentIndex];
     final bool isCorrect = isCorrectOption(question, optionId);
+    if (widget.offlineCampaign) {
+      final correct =
+          _optionsOf(question).where((option) => option['is_correct'] == true);
+      _campaignCorrectAnswerId =
+          correct.isEmpty ? null : _parseInt(correct.first['id']);
+    }
     setState(() {
       _selectedOptionId = optionId;
       _answered = true;
@@ -703,7 +780,7 @@ class _QuizScreenState extends State<QuizScreen> {
     _answers.add({
       'question_id': question['id'],
       'selected_option_id': optionId,
-      'response_time_seconds': responseTime,
+      'response_time_seconds': responseTime.clamp(0, 30),
     });
     _persistDraft();
     Future.delayed(const Duration(seconds: 2), () {
@@ -835,8 +912,10 @@ class _QuizScreenState extends State<QuizScreen> {
     required int questionId,
     required String action,
   }) async {
-    final token = await _storage.read(key: 'auth_token');
-    if (token == null || token.isEmpty) {
+    final Dio dio;
+    try {
+      dio = await _gameDio();
+    } on StateError {
       throw DioException(
         requestOptions: RequestOptions(),
         response: Response<dynamic>(
@@ -845,7 +924,7 @@ class _QuizScreenState extends State<QuizScreen> {
         ),
       );
     }
-    final response = await ApiConfig.createDio(authToken: token).post<dynamic>(
+    final response = await dio.post<dynamic>(
       '/v1/game-sessions/$sessionId/questions/$questionId/$action',
     );
     final decoded = _decodeIfJsonString(response.data);
@@ -898,11 +977,7 @@ class _QuizScreenState extends State<QuizScreen> {
     });
 
     try {
-      final token = await _storage.read(key: 'auth_token');
-      if (token == null || token.isEmpty) {
-        throw StateError('Session expirée. Reconnecte-toi.');
-      }
-      final dio = ApiConfig.createDio(authToken: token);
+      final dio = await _gameDio();
       final response = await dio.post<dynamic>(
         '/v1/game-sessions/$sessionId/answer',
         data: <String, dynamic>{
@@ -968,13 +1043,81 @@ class _QuizScreenState extends State<QuizScreen> {
 
   Future<void> _submitSession() async {
     setState(() => _isSubmitting = true);
+    if (widget.offlineCampaign) {
+      final correct = countCorrectAnswers(_questions, _answers);
+      final levelId = _asInt(widget.campaignLevel?['id']);
+      if (levelId == null) {
+        setState(() {
+          _isSubmitting = false;
+          _submitError = 'Niveau hors ligne invalide.';
+        });
+        return;
+      }
+      final level = widget.campaignLevel ?? const <String, dynamic>{};
+      final String levelName =
+          (level['name'] ?? level['title'] ?? 'Campagne').toString();
+      final String? cityName = level['city_name']?.toString();
+      OfflineLevelResult? local;
+      try {
+        local = await OfflineCoordinator.instance.packs.completeCampaignLevel(
+          levelId: levelId,
+          correct: correct,
+          total: _questions.length,
+          now: DateTime.now(),
+        );
+      } on StateError catch (error) {
+        // Paquet remplacé pendant la partie : le serveur tranchera à l'envoi.
+        debugPrint('[Hors ligne] progression locale non appliquée : $error');
+      }
+      final num passingScore = local?.passingScore ??
+          num.tryParse(level['passing_score']?.toString() ?? '') ??
+          50;
+      final outcome = local?.outcome ??
+          campaignOutcome(
+            correct: correct,
+            total: _questions.length,
+            passingScore: passingScore,
+          );
+      await OfflineCoordinator.instance.enqueueCampaign(
+        <String, dynamic>{
+          'level_id': levelId,
+          'mode': level['offline_mode'] ?? 'level',
+          'answers': _answers
+              .map((answer) => <String, dynamic>{
+                    'question_id': answer['question_id'],
+                    'answer_id': answer['selected_option_id'],
+                    // Jamais plus que la limite de cette question.
+                    'response_time': (_asInt(answer['response_time_seconds']) ??
+                            0)
+                        .clamp(0, _durationOfQuestion(answer['question_id'])),
+                  })
+              .toList(),
+        },
+        label: cityName == null ? levelName : '$cityName · $levelName',
+      );
+      if (mounted) {
+        context.go('/result', extra: <String, dynamic>{
+          'mode': 'campaign',
+          'level': widget.campaignLevel,
+          'category': <String, dynamic>{'name': levelName},
+          'correct_answers': correct,
+          'total_questions': _questions.length,
+          'total_score': correct * offlinePointsPerCorrectAnswer,
+          'accuracy': outcome.accuracy,
+          'answers': _answers,
+          'offline': true,
+          'campaign_passed': outcome.won,
+          'passing_score': passingScore,
+          if (local != null) 'lives_left': local.lives.lives,
+          if (local?.lives.nextLifeAt != null)
+            'next_life_at': local!.lives.nextLifeAt!.toIso8601String(),
+        });
+      }
+      return;
+    }
     if (widget.campaignSessionId != null) {
       try {
-        final token = await _storage.read(key: 'auth_token');
-        if (token == null || token.isEmpty) {
-          throw StateError('Session expirée. Reconnecte-toi.');
-        }
-        final dio = ApiConfig.createDio(authToken: token);
+        final dio = await _gameDio();
         final response = await dio.post<dynamic>(
           '/v1/game-sessions/${widget.campaignSessionId}/finish',
         );
@@ -1074,21 +1217,47 @@ class _QuizScreenState extends State<QuizScreen> {
     }
     if (_offlineGame) {
       final correct = countCorrectAnswers(_questions, _answers);
+      final duration =
+          ((DateTime.now().millisecondsSinceEpoch - _sessionStartTime) / 1000)
+              .round();
+      final String gameName = switch (widget.mode) {
+        'daily' => 'Quiz du jour',
+        'chrono' => 'Chrono',
+        _ => 'Lancement rapide',
+      };
+      await OfflineCoordinator.instance.enqueueQuiz(
+        <String, dynamic>{
+          'mode': widget.mode,
+          if (widget.categoryId != null) 'category_id': widget.categoryId,
+          'duration_seconds': duration,
+          'answers': _answers
+              .map((answer) => <String, dynamic>{
+                    'question_id': answer['question_id'],
+                    'selected_option_id': answer['selected_option_id'],
+                    'response_time_seconds':
+                        (_asInt(answer['response_time_seconds']) ?? 0)
+                            .clamp(0, 30),
+                  })
+              .toList(),
+        },
+        label: gameName,
+      );
       final result = <String, dynamic>{
+        'mode': widget.mode,
+        'category': <String, dynamic>{
+          if (widget.categoryId != null) 'id': widget.categoryId,
+          'name': gameName,
+        },
         'correct_answers': correct,
         'total_questions': _questions.length,
         'total_score': correct * offlinePointsPerCorrectAnswer,
-        'duration_seconds':
-            ((DateTime.now().millisecondsSinceEpoch - _sessionStartTime) / 1000)
-                .round(),
-        'offline': true
+        'duration_seconds': duration,
+        'answers': _answers,
+        'offline': true,
       };
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('active_quiz_draft');
       activeQuizDraftNotifier.value = null;
-      final history = prefs.getStringList('offline_results') ?? <String>[];
-      history.add(jsonEncode(result));
-      await prefs.setStringList('offline_results', history);
       if (mounted) context.go('/result', extra: result);
       return;
     }
@@ -1152,108 +1321,134 @@ class _QuizScreenState extends State<QuizScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: <Widget>[
-              Align(
-                alignment: Alignment.centerLeft,
-                child: GestureDetector(
-                  onTap: () => context.pop(),
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: _cardBg,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: _neutral),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final double padding = constraints.maxWidth < 360 ? 16 : 24;
+            return Column(
+              children: <Widget>[
+                // Le retour reste en haut à gauche ; le contenu se centre
+                // dans la place restante et défile sur les petits écrans.
+                Padding(
+                  padding: EdgeInsets.fromLTRB(padding, 16, padding, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      button: true,
+                      label: 'Retour',
+                      child: GestureDetector(
+                        onTap: () => context.pop(),
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: _cardBg,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: _neutral),
+                          ),
+                          child: const Icon(Icons.arrow_back_rounded,
+                              color: _textGray),
+                        ),
+                      ),
                     ),
-                    child:
-                        const Icon(Icons.arrow_back_rounded, color: _textGray),
                   ),
                 ),
-              ),
-              const Spacer(),
-              Container(
-                width: 96,
-                height: 96,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFFFF3E8),
-                  shape: BoxShape.circle,
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, inner) => SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(padding, 16, padding, 24),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: math.max(0.0, inner.maxHeight - 40),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            Container(
+                              width: 96,
+                              height: 96,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFFFF3E8),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                isChrono
+                                    ? Icons.timer_rounded
+                                    : isDaily
+                                        ? Icons.today_rounded
+                                        : isLogos
+                                            ? logoCategoryStyle.icon
+                                            : Icons.play_arrow_rounded,
+                                color: _orange,
+                                size: 44,
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            Text(
+                              isChrono
+                                  ? 'Mode Chrono'
+                                  : isDaily
+                                      ? 'Questions du jour'
+                                      : isLogos
+                                          ? 'Logos'
+                                          : 'Quiz par catégorie',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.nunito(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w900,
+                                color: _textDark,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              isDaily
+                                  ? 'Une série commune à tous les joueurs, renouvelée chaque jour.'
+                                  : isLogos
+                                      ? 'Retrouve les entreprises ivoiriennes à partir de leur logo.'
+                                      : 'Les questions seront téléchargées uniquement quand vous démarrez la partie.',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.nunito(
+                                fontSize: 15,
+                                height: 1.5,
+                                color: _textGray,
+                              ),
+                            ),
+                            if (isLogos) ...[
+                              const SizedBox(height: 16),
+                              const LogoLegalNotice(),
+                            ],
+                            const SizedBox(height: 32),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 56,
+                              child: ElevatedButton.icon(
+                                onPressed: _startQuiz,
+                                icon: const Icon(Icons.play_arrow_rounded,
+                                    color: Colors.white),
+                                label: Text(
+                                  'Lancer la partie',
+                                  style: GoogleFonts.nunito(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _orange,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-                child: Icon(
-                  isChrono
-                      ? Icons.timer_rounded
-                      : isDaily
-                          ? Icons.today_rounded
-                          : isLogos
-                              ? logoCategoryStyle.icon
-                              : Icons.play_arrow_rounded,
-                  color: _orange,
-                  size: 44,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                isChrono
-                    ? 'Mode Chrono'
-                    : isDaily
-                        ? 'Questions du jour'
-                        : isLogos
-                            ? 'Logos'
-                            : 'Quiz par catégorie',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.nunito(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w900,
-                  color: _textDark,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                isDaily
-                    ? 'Une série commune à tous les joueurs, renouvelée chaque jour.'
-                    : isLogos
-                        ? 'Retrouve les entreprises ivoiriennes à partir de leur logo.'
-                        : 'Les questions seront téléchargées uniquement quand vous démarrez la partie.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.nunito(
-                  fontSize: 15,
-                  height: 1.5,
-                  color: _textGray,
-                ),
-              ),
-              if (isLogos) ...[
-                const SizedBox(height: 16),
-                const LogoLegalNotice(),
               ],
-              const SizedBox(height: 32),
-              SizedBox(
-                width: double.infinity,
-                height: 56,
-                child: ElevatedButton.icon(
-                  onPressed: _startQuiz,
-                  icon:
-                      const Icon(Icons.play_arrow_rounded, color: Colors.white),
-                  label: Text(
-                    'Lancer la partie',
-                    style: GoogleFonts.nunito(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _orange,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                ),
-              ),
-              const Spacer(),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -1263,29 +1458,44 @@ class _QuizScreenState extends State<QuizScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: const <Widget>[
-              _QuizSkeletonBox(width: double.infinity, height: 40, radius: 12),
-              SizedBox(height: 32),
-              _QuizSkeletonBox(width: 120, height: 28, radius: 20),
-              SizedBox(height: 16),
-              _QuizSkeletonBox(width: double.infinity, height: 170, radius: 20),
-              SizedBox(height: 24),
-              _QuizSkeletonBox(width: double.infinity, height: 64, radius: 16),
-              SizedBox(height: 12),
-              _QuizSkeletonBox(width: double.infinity, height: 64, radius: 16),
-              SizedBox(height: 12),
-              _QuizSkeletonBox(width: double.infinity, height: 64, radius: 16),
-              SizedBox(height: 12),
-              _QuizSkeletonBox(width: double.infinity, height: 64, radius: 16),
-            ],
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const <Widget>[
+                _QuizSkeletonBox(
+                    width: double.infinity, height: 40, radius: 12),
+                SizedBox(height: 32),
+                _QuizSkeletonBox(width: 120, height: 28, radius: 20),
+                SizedBox(height: 16),
+                _QuizSkeletonBox(
+                    width: double.infinity, height: 170, radius: 20),
+                SizedBox(height: 24),
+                _QuizSkeletonBox(
+                    width: double.infinity, height: 64, radius: 16),
+                SizedBox(height: 12),
+                _QuizSkeletonBox(
+                    width: double.infinity, height: 64, radius: 16),
+                SizedBox(height: 12),
+                _QuizSkeletonBox(
+                    width: double.infinity, height: 64, radius: 16),
+                SizedBox(height: 12),
+                _QuizSkeletonBox(
+                    width: double.infinity, height: 64, radius: 16),
+              ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  /// Le badge n'a de sens que pour une difficulté connue (1 à 3) ; sinon il
+  /// affichait « Question » juste avant « Question 1 sur 10 ».
+  bool _hasDifficultyBadge(Map<String, dynamic> question) {
+    final int difficulty = _parseInt(question['difficulty']) ?? 1;
+    return difficulty >= 1 && difficulty <= 3;
   }
 
   Widget _buildDifficultyBadge(int difficulty) {
@@ -1574,13 +1784,14 @@ class _QuizScreenState extends State<QuizScreen> {
     final questionText =
         '${question['question_text'] ?? question['question'] ?? question['text'] ?? ''}';
     final imageUrl = questionImageUrl(question);
+    final String? localImagePath = questionLocalImagePath(question);
+    final ImageProvider? image = _questionImage(question);
     final bool expectsImage = isImageQuestion(question);
 
     // Pas de LayoutBuilder ici : l'écran mesure la carte (IntrinsicHeight)
     // pour savoir si tout tient sans défiler. 40 = marges latérales du quiz.
     final screenSize = MediaQuery.sizeOf(context);
-    final isCompact =
-        screenSize.height < 700 || screenSize.width - 40 < 360;
+    final isCompact = screenSize.height < 700 || screenSize.width - 40 < 360;
     final isLogo = _logoGame || hasLogoCategory(question);
     final mascotSize = isCompact ? 32.0 : 38.0;
     final cardPadding = isCompact ? 16.0 : 20.0;
@@ -1613,10 +1824,12 @@ class _QuizScreenState extends State<QuizScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                _buildDifficultyBadge(
-                  _parseInt(question['difficulty']) ?? 1,
-                ),
-                const SizedBox(width: 10),
+                if (_hasDifficultyBadge(question)) ...[
+                  _buildDifficultyBadge(
+                    _parseInt(question['difficulty']) ?? 1,
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 Expanded(child: _buildQuestionCounter()),
                 const SizedBox(width: 12),
                 ClipRRect(
@@ -1654,10 +1867,11 @@ class _QuizScreenState extends State<QuizScreen> {
                   minHeight: QuestionImage.minHeight(isLogo: isLogo),
                   child: QuestionImage(
                     url: imageUrl,
+                    localPath: localImagePath,
                     status: _imageStatus,
-                    onRetry: _answered || imageUrl == null
+                    onRetry: _answered || image == null
                         ? null
-                        : () => _loadCurrentImage(imageUrl),
+                        : () => _loadCurrentImage(image),
                     isLogo: isLogo,
                     isCompact: isCompact,
                   ),
@@ -1687,7 +1901,7 @@ class _QuizScreenState extends State<QuizScreen> {
     final question = _questions[_currentIndex];
     final options = _optionsOf(question);
     final correctOption = options.firstWhere(
-      (option) => widget.campaignSessionId != null
+      (option) => widget.mode == 'campaign'
           ? _parseInt(option['id']) == _campaignCorrectAnswerId
           : option['is_correct'] == true,
       orElse: () => <String, dynamic>{
@@ -1800,7 +2014,7 @@ class _QuizScreenState extends State<QuizScreen> {
         final option = options[i];
         final optionId = _parseInt(option['id']) ?? i + 1;
         final isSelected = _selectedOptionId == optionId;
-        final isCorrectOption = widget.campaignSessionId != null
+        final isCorrectOption = widget.mode == 'campaign'
             ? _answered && _parseInt(option['id']) == _campaignCorrectAnswerId
             : option['is_correct'] == true;
         final isWrongSelected = isSelected && !isCorrectOption;
@@ -1846,13 +2060,24 @@ class _QuizScreenState extends State<QuizScreen> {
           borderColor = isSelected ? _orange : _neutral;
           circleColor = isSelected ? _orange : _cardBg;
           letterColor = isSelected ? Colors.white : _textGray;
-          trailingIcon = isSelected
-              ? const Icon(
-                  Icons.radio_button_checked,
-                  color: _orange,
-                  size: 20,
+          // En attente du verdict du serveur : la réponse touchée tourne.
+          trailingIcon = isSelected && _isCampaignAnswerSubmitting
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: _orange,
+                    semanticsLabel: 'Vérification de la réponse',
+                  ),
                 )
-              : null;
+              : isSelected
+                  ? const Icon(
+                      Icons.radio_button_checked,
+                      color: _orange,
+                      size: 20,
+                    )
+                  : null;
         }
 
         return Padding(
@@ -2043,55 +2268,74 @@ class _QuizScreenState extends State<QuizScreen> {
     if (_isSubmitting) {
       return Scaffold(
         backgroundColor: Colors.white,
-        body: Center(
-            child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(color: _orange),
-            const SizedBox(height: 16),
-            Text('Calcul de votre score...',
-                style: GoogleFonts.nunito(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: _textGray)),
-          ],
-        )),
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(color: _orange),
+                  const SizedBox(height: 16),
+                  Text('Calcul de votre score...',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.nunito(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: _textGray)),
+                ],
+              ),
+            ),
+          ),
+        ),
       );
     }
     if (_questions.isEmpty) {
       return Scaffold(
         backgroundColor: Colors.white,
         body: Center(
-            child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.quiz_outlined, size: 64, color: _neutral),
-            const SizedBox(height: 16),
-            Text(_questionLoadError ?? 'Aucune question disponible',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.nunito(fontSize: 16, color: _textGray)),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: widget.challengeCode == null
-                  ? () => context.pop()
-                  : () {
-                      setState(() {
-                        _isLoading = true;
-                        _questionLoadError = null;
-                      });
-                      _loadQuestions();
-                    },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _orange,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-              ),
-              child: Text(widget.challengeCode == null ? 'Retour' : 'Réessayer',
-                  style: GoogleFonts.nunito(
-                      color: Colors.white, fontWeight: FontWeight.w700)),
-            ),
-          ],
-        )),
+            child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                        _offlineGame || !OfflineCoordinator.instance.hasNetwork
+                            ? Icons.cloud_off_rounded
+                            : Icons.quiz_outlined,
+                        size: 64,
+                        color: _neutral),
+                    const SizedBox(height: 16),
+                    Text(_questionLoadError ?? 'Aucune question disponible',
+                        textAlign: TextAlign.center,
+                        style:
+                            GoogleFonts.nunito(fontSize: 16, color: _textGray)),
+                    const SizedBox(height: 24),
+                    ElevatedButton(
+                      onPressed: widget.challengeCode == null
+                          ? () => context.canPop()
+                              ? context.pop()
+                              : context.go('/home')
+                          : () {
+                              setState(() {
+                                _isLoading = true;
+                                _questionLoadError = null;
+                              });
+                              _loadQuestions();
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _orange,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: Text(
+                          widget.challengeCode == null ? 'Retour' : 'Réessayer',
+                          style: GoogleFonts.nunito(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ))),
       );
     }
     return Scaffold(

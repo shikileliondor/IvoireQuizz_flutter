@@ -114,6 +114,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget _buildSlide1() {
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Sur un écran court, illustrations et marges rétrécissent pour que
+        // tout le texte reste visible au-dessus des points de pagination.
+        final bool compact = constraints.maxHeight < 500;
         return SingleChildScrollView(
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
@@ -124,7 +127,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 children: [
                   Image.asset(
                     'assets/morel1.png',
-                    height: 220,
+                    height: compact ? 150 : 220,
                     fit: BoxFit.contain,
                     errorBuilder: (context, error, stack) {
                       return Container(
@@ -140,7 +143,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       .animate()
                       .fadeIn(duration: 600.ms)
                       .slideY(begin: 0.3, duration: 600.ms),
-                  const SizedBox(height: 32),
+                  SizedBox(height: compact ? 20 : 32),
                   Text(
                     'Bienvenue sur IvoireQuiz !',
                     style: GoogleFonts.nunito(
@@ -163,7 +166,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                     textAlign: TextAlign.center,
                   ).animate().fadeIn(duration: 400.ms, delay: 300.ms),
-                  const SizedBox(height: 40),
+                  SizedBox(height: compact ? 16 : 40),
                 ],
               ),
             ),
@@ -176,6 +179,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget _buildSlide2() {
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Sur un écran court, illustrations et marges rétrécissent pour que
+        // tout le texte reste visible au-dessus des points de pagination.
+        final bool compact = constraints.maxHeight < 500;
         return SingleChildScrollView(
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
@@ -185,14 +191,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   SizedBox(
-                    height: 200,
+                    height: compact ? 150 : 200,
                     width: double.infinity,
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
                         Image.asset(
                           'assets/avecfodn.jpeg',
-                          height: 180,
+                          height: compact ? 130 : 180,
                           fit: BoxFit.contain,
                           errorBuilder: (context, error, stack) {
                             return Container(
@@ -247,7 +253,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 28),
+                  SizedBox(height: compact ? 16 : 28),
                   Text(
                     'Teste tes connaissances',
                     textAlign: TextAlign.center,
@@ -270,21 +276,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       height: 1.6,
                     ),
                   ).animate().fadeIn(duration: 400.ms, delay: 300.ms),
-                  const SizedBox(height: 24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  SizedBox(height: compact ? 16 : 24),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    runSpacing: 12,
                     children: [
                       _buildPill('10', 'questions'),
-                      const SizedBox(width: 12),
                       _buildPill('20 sec /', 'question'),
-                      const SizedBox(width: 12),
                       _buildPill('Bonus', 'rapidité'),
                     ],
                   )
                       .animate()
                       .fadeIn(duration: 300.ms, delay: 400.ms)
                       .slideY(begin: 0.2, delay: 400.ms),
-                  const SizedBox(height: 40),
+                  SizedBox(height: compact ? 16 : 40),
                 ],
               ),
             ),
@@ -297,6 +303,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget _buildSlide3() {
     return LayoutBuilder(
       builder: (context, constraints) {
+        // Sur un écran court, illustrations et marges rétrécissent pour que
+        // tout le texte reste visible au-dessus des points de pagination.
+        final bool compact = constraints.maxHeight < 500;
         return SingleChildScrollView(
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
@@ -307,7 +316,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 children: [
                   Image.asset(
                     'assets/morel1.png',
-                    height: 160,
+                    height: compact ? 110 : 160,
                     fit: BoxFit.contain,
                     errorBuilder: (context, error, stack) {
                       return Container(
@@ -330,21 +339,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     children: [
                       _buildPodiumColumn(
                         rank: 2,
-                        height: 80,
+                        height: compact ? 56 : 80,
                         color: const Color(0xFFD3D1C7),
                         textColor: Colors.white,
                       ),
                       const SizedBox(width: 8),
                       _buildPodiumColumn(
                         rank: 1,
-                        height: 110,
+                        height: compact ? 76 : 110,
                         color: _orange,
                         isWinner: true,
                       ),
                       const SizedBox(width: 8),
                       _buildPodiumColumn(
                         rank: 3,
-                        height: 65,
+                        height: compact ? 44 : 65,
                         color: const Color(0xFF8B6914),
                         textColor: Colors.white,
                       ),
@@ -375,7 +384,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       color: _textGray,
                     ),
                   ).animate().fadeIn(duration: 400.ms, delay: 400.ms),
-                  const SizedBox(height: 40),
+                  SizedBox(height: compact ? 16 : 40),
                 ],
               ),
             ),
@@ -429,7 +438,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: _orange,
                       shape: RoundedRectangleBorder(
-                        borderRadius: const BorderRadius.all(Radius.circular(16)),
+                        borderRadius:
+                            const BorderRadius.all(Radius.circular(16)),
                       ),
                     ),
                     child: Text(
@@ -444,10 +454,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
                 const SizedBox(height: 12),
                 GestureDetector(
-                onTap: () async {
-                  await _storage.write(key: 'onboarding_done', value: 'true');
-                  if (mounted) context.go('/auth?mode=login');
-                },
+                  onTap: () async {
+                    await _storage.write(key: 'onboarding_done', value: 'true');
+                    if (mounted) context.go('/auth?mode=login');
+                  },
                   child: RichText(
                     text: TextSpan(
                       children: [
@@ -628,7 +638,8 @@ class KentePatternPainter extends CustomPainter {
     const stepX = diamondWidth + spacing;
     const stepY = diamondHeight + spacing;
 
-    final paint = Paint()..color = const Color(0xFFF77F00).withValues(alpha: 0.04);
+    final paint = Paint()
+      ..color = const Color(0xFFF77F00).withValues(alpha: 0.04);
 
     for (double y = -stepY; y <= size.height + stepY; y += stepY) {
       for (double x = -stepX; x <= size.width + stepX; x += stepX) {

@@ -42,13 +42,15 @@ class RegionScreen extends ConsumerWidget {
           padding: const EdgeInsets.all(20),
           itemCount: region.cities.length,
           separatorBuilder: (_, __) => const SizedBox(height: 12),
-          itemBuilder: (context, i) => _buildCityCard(context, region.cities[i]),
+          itemBuilder: (context, i) =>
+              _buildCityCard(context, region.cities[i]),
         ),
         loading: () => const Center(
           child: CircularProgressIndicator(color: AppColors.orange),
         ),
         error: (e, _) => Center(
-          child: Text(e.toString(), style: GoogleFonts.nunito(color: AppColors.textGray)),
+          child: Text(e.toString(),
+              style: GoogleFonts.nunito(color: AppColors.textGray)),
         ),
       ),
     );
@@ -76,7 +78,8 @@ class RegionScreen extends ConsumerWidget {
                 color: Color(0xFFFFF3E8),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.location_city_rounded, color: AppColors.orange, size: 24),
+              child: const Icon(Icons.location_city_rounded,
+                  color: AppColors.orange, size: 24),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -94,7 +97,8 @@ class RegionScreen extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Text(
                     '$total niveau${total > 1 ? 'x' : ''} · $unlocked débloqué${unlocked > 1 ? 's' : ''}',
-                    style: GoogleFonts.nunito(fontSize: 13, color: AppColors.textGray),
+                    style: GoogleFonts.nunito(
+                        fontSize: 13, color: AppColors.textGray),
                   ),
                 ],
               ),

@@ -375,8 +375,11 @@ class _FriendsScreenState extends State<FriendsScreen> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: <Widget>[
                       Text(
                         'Amis',
@@ -512,6 +515,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                 Expanded(
                                   child: Text(
                                     name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: GoogleFonts.nunito(
                                       fontSize: 15,
                                       fontWeight: FontWeight.w600,
@@ -519,6 +524,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                     ),
                                   ),
                                 ),
+                                const SizedBox(width: 8),
                                 GestureDetector(
                                   onTap: requestId > 0
                                       ? () => _acceptRequest(requestId)

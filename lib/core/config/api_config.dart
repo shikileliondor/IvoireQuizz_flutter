@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 
 class ApiConfig {
@@ -14,7 +17,10 @@ class ApiConfig {
   static const Duration receiveTimeout = Duration(seconds: 10);
   static const Duration sendTimeout = Duration(seconds: 10);
 
-  static Dio createDio({String? authToken}) {
+  /// [keepConnectionFor] : garde la connexion au serveur ouverte entre deux
+  /// requêtes (15 s par défaut chez Dart). Utile quand le même client sert
+  /// toute une partie : chaque réponse évite de rétablir la connexion.
+  static Dio createDio({String? authToken, Duration? keepConnectionFor}) {
     final Dio dio = Dio(
       BaseOptions(
         baseUrl: apiBaseUrl,
@@ -30,6 +36,11 @@ class ApiConfig {
       ),
     );
 
+    if (keepConnectionFor != null) {
+      dio.httpClientAdapter = IOHttpClientAdapter(
+        createHttpClient: () => HttpClient()..idleTimeout = keepConnectionFor,
+      );
+    }
     dio.interceptors.add(_ApiDurationLogInterceptor());
     return dio;
   }

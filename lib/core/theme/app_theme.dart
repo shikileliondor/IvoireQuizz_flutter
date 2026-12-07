@@ -35,7 +35,12 @@ class AppTheme {
         primary: AppColors.orange,
         secondary: AppColors.gold,
         surface: AppColors.cardBg,
+        // Sans ces deux couleurs, Material 3 prend le noir : séparateurs,
+        // bordures de boutons et de puces devenaient des traits noirs épais.
+        outline: Color(0xFFD1D5DB),
+        outlineVariant: AppColors.neutral,
       ),
+      dividerTheme: const DividerThemeData(color: AppColors.neutral),
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.white,
         elevation: 0,

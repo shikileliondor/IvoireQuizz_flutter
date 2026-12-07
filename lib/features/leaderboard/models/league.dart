@@ -18,10 +18,12 @@ class LeaguePlayer {
       rank: (json['rank'] as num?)?.toInt() ?? 0,
       name: playerDisplayName(
         json,
-        fallback: playerDisplayName(json['user'] is Map ? json['user'] as Map : null),
+        fallback:
+            playerDisplayName(json['user'] is Map ? json['user'] as Map : null),
       ),
       xp: (json['xp'] as num?)?.toInt() ??
-          (json['season_xp'] as num?)?.toInt() ?? 0,
+          (json['season_xp'] as num?)?.toInt() ??
+          0,
       isCurrentUser: json['is_current_user'] == true,
     );
   }
@@ -37,7 +39,8 @@ class League {
     final rawRanking = json['ranking'] ?? json['players'];
     return League(
       name: json['league']?['name']?.toString() ??
-          json['name']?.toString() ?? 'Classement',
+          json['name']?.toString() ??
+          'Classement',
       ranking: rawRanking is List
           ? rawRanking
               .whereType<Map<String, dynamic>>()

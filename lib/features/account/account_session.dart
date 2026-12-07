@@ -1,6 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../offline/offline_coordinator.dart';
 import '../quiz/screens/quiz_screen.dart' show activeQuizDraftNotifier;
 
 /// Méthode de connexion du joueur sur cet appareil. La suppression de compte
@@ -55,5 +56,6 @@ class AccountSession {
       }
     }
     activeQuizDraftNotifier.value = null;
+    await OfflineCoordinator.instance.clearUserData();
   }
 }

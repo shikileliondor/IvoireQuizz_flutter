@@ -43,7 +43,8 @@ void main() {
         'Aya',
       );
       expect(
-        playerDisplayName(<String, dynamic>{'pseudo': ' ', 'name': 'moreleffobi'}),
+        playerDisplayName(
+            <String, dynamic>{'pseudo': ' ', 'name': 'moreleffobi'}),
         'Moreleffobi',
       );
     });

@@ -42,13 +42,15 @@ class CityScreen extends ConsumerWidget {
           padding: const EdgeInsets.all(20),
           itemCount: city.levels.length,
           separatorBuilder: (_, __) => const SizedBox(height: 12),
-          itemBuilder: (context, i) => _buildLevelCard(context, city.levels[i], i),
+          itemBuilder: (context, i) =>
+              _buildLevelCard(context, city.levels[i], i),
         ),
         loading: () => const Center(
           child: CircularProgressIndicator(color: AppColors.orange),
         ),
         error: (e, _) => Center(
-          child: Text(e.toString(), style: GoogleFonts.nunito(color: AppColors.textGray)),
+          child: Text(e.toString(),
+              style: GoogleFonts.nunito(color: AppColors.textGray)),
         ),
       ),
     );
@@ -117,10 +119,12 @@ class CityScreen extends ConsumerWidget {
                         ),
                         if (level.isBoss)
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
                             decoration: const BoxDecoration(
                               color: AppColors.orange,
-                              borderRadius: BorderRadius.all(Radius.circular(20)),
+                              borderRadius:
+                                  BorderRadius.all(Radius.circular(20)),
                             ),
                             child: Text(
                               'BOSS',
@@ -136,13 +140,15 @@ class CityScreen extends ConsumerWidget {
                     const SizedBox(height: 4),
                     Text(
                       '${level.totalQuestions} questions · Difficulté ${level.difficulty}',
-                      style: GoogleFonts.nunito(fontSize: 12, color: AppColors.textGray),
+                      style: GoogleFonts.nunito(
+                          fontSize: 12, color: AppColors.textGray),
                     ),
                   ],
                 ),
               ),
               if (!locked)
-                const Icon(Icons.chevron_right_rounded, color: AppColors.textGray),
+                const Icon(Icons.chevron_right_rounded,
+                    color: AppColors.textGray),
             ],
           ),
         ),

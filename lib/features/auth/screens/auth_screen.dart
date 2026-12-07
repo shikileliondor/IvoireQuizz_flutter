@@ -340,119 +340,154 @@ class _AuthScreenState extends State<AuthScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: Stack(
-        children: [
-          CustomPaint(
-            painter: const _KentePatternPainter(),
-            child: const SizedBox.expand(),
-          ),
-          SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Column(
-                children: [
-                  const SizedBox(height: 40),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 80,
-                        height: 80,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF77F00),
-                          borderRadius:
-                              const BorderRadius.all(Radius.circular(14)),
-                        ),
-                        child: ClipRRect(
-                          borderRadius:
-                              const BorderRadius.all(Radius.circular(14)),
-                          child: Image.asset(
-                            'assets/avecfodn.jpeg',
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stack) {
-                              return Container(
-                                color: const Color(0xFFFFF3E8),
-                                child: const Icon(
-                                  Icons.pets,
-                                  color: Color(0xFFF77F00),
-                                  size: 80,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        'IvoireQuiz',
-                        style: GoogleFonts.nunito(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFFF77F00),
-                        ),
-                      ),
-                    ],
-                  ).animate().fadeIn(duration: 600.ms).slideY(begin: 0.3),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Connais-tu vraiment la Côte d\'Ivoire ?',
-                    style: GoogleFonts.nunito(
-                      fontSize: 14,
-                      color: const Color(0xFF6B7280),
-                    ),
-                    textAlign: TextAlign.center,
-                  ).animate().fadeIn(duration: 400.ms, delay: 200.ms),
-                  const SizedBox(height: 32),
-                  Container(
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8F9FA),
-                      borderRadius: const BorderRadius.all(Radius.circular(14)),
-                    ),
-                    child: TabBar(
-                      controller: _tabController,
-                      indicator: BoxDecoration(
-                        color: const Color(0xFFF77F00),
-                        borderRadius:
-                            const BorderRadius.all(Radius.circular(12)),
-                      ),
-                      indicatorSize: TabBarIndicatorSize.tab,
-                      dividerColor: Colors.transparent,
-                      labelColor: Colors.white,
-                      unselectedLabelColor: const Color(0xFF6B7280),
-                      labelStyle: GoogleFonts.nunito(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      unselectedLabelStyle: GoogleFonts.nunito(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      tabs: const [
-                        Tab(text: 'Inscription'),
-                        Tab(text: 'Connexion'),
-                      ],
-                    ),
-                  ).animate().fadeIn(duration: 400.ms, delay: 300.ms),
-                  const SizedBox(height: 24),
-                  // Hauteur libre plutôt qu'une TabBarView de hauteur fixe :
-                  // le formulaire grandit avec les erreurs, le texte légal et
-                  // la taille de texte choisie en accessibilité.
-                  AnimatedBuilder(
-                    animation: _tabController,
-                    builder: (context, _) => _tabController.index == 0
-                        ? _buildRegisterForm()
-                        : _buildLoginForm(),
-                  ),
-                  const SizedBox(height: 24),
-                ],
+    return LayoutBuilder(
+      builder: (context, _) {
+        final size = MediaQuery.sizeOf(context);
+        final compact = size.height < 700 || size.width < 360;
+        final horizontalPadding = size.width < 360 ? 16.0 : 24.0;
+        final logoSize = compact ? 64.0 : 80.0;
+        return Scaffold(
+          backgroundColor: Colors.white,
+          body: Stack(
+            children: [
+              CustomPaint(
+                painter: const _KentePatternPainter(),
+                child: const SizedBox.expand(),
               ),
-            ),
+              SafeArea(
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      compact ? 16 : 32,
+                      horizontalPadding,
+                      24,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: 480,
+                          minHeight:
+                              (constraints.maxHeight - (compact ? 40 : 56))
+                                  .clamp(0, double.infinity)
+                                  .toDouble(),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 12,
+                              runSpacing: 8,
+                              children: [
+                                Container(
+                                  width: logoSize,
+                                  height: logoSize,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF77F00),
+                                    borderRadius: const BorderRadius.all(
+                                      Radius.circular(14),
+                                    ),
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: const BorderRadius.all(
+                                      Radius.circular(14),
+                                    ),
+                                    child: Image.asset(
+                                      'assets/avecfodn.jpeg',
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => const Icon(
+                                        Icons.pets,
+                                        color: Colors.white,
+                                        size: 44,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  'IvoireQuiz',
+                                  style: GoogleFonts.nunito(
+                                    fontSize: compact ? 24 : 28,
+                                    fontWeight: FontWeight.w800,
+                                    color: const Color(0xFFF77F00),
+                                  ),
+                                ),
+                              ],
+                            )
+                                .animate()
+                                .fadeIn(duration: 600.ms)
+                                .slideY(begin: 0.3),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Connais-tu vraiment la Côte d\'Ivoire ?',
+                              style: GoogleFonts.nunito(
+                                fontSize: 14,
+                                color: const Color(0xFF6B7280),
+                              ),
+                              textAlign: TextAlign.center,
+                            ).animate().fadeIn(
+                                  duration: 400.ms,
+                                  delay: 200.ms,
+                                ),
+                            SizedBox(height: compact ? 20 : 32),
+                            Container(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8F9FA),
+                                borderRadius: const BorderRadius.all(
+                                  Radius.circular(14),
+                                ),
+                              ),
+                              child: TabBar(
+                                controller: _tabController,
+                                indicator: BoxDecoration(
+                                  color: const Color(0xFFF77F00),
+                                  borderRadius: const BorderRadius.all(
+                                    Radius.circular(12),
+                                  ),
+                                ),
+                                indicatorSize: TabBarIndicatorSize.tab,
+                                dividerColor: Colors.transparent,
+                                labelColor: Colors.white,
+                                unselectedLabelColor: const Color(0xFF6B7280),
+                                labelStyle: GoogleFonts.nunito(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                unselectedLabelStyle: GoogleFonts.nunito(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                tabs: const [
+                                  Tab(text: 'Inscription'),
+                                  Tab(text: 'Connexion'),
+                                ],
+                              ),
+                            ).animate().fadeIn(
+                                  duration: 400.ms,
+                                  delay: 300.ms,
+                                ),
+                            SizedBox(height: compact ? 18 : 24),
+                            AnimatedBuilder(
+                              animation: _tabController,
+                              builder: (context, _) => _tabController.index == 0
+                                  ? _buildRegisterForm()
+                                  : _buildLoginForm(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -483,12 +518,17 @@ class _AuthScreenState extends State<AuthScreen>
               ),
             ),
             const SizedBox(width: 12),
-            Text(
-              'Continuer avec Google',
-              style: GoogleFonts.nunito(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF1A1A2E),
+            Flexible(
+              child: Text(
+                'Continuer avec Google',
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.nunito(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF1A1A2E),
+                ),
               ),
             ),
           ],
@@ -734,15 +774,6 @@ class _AuthScreenState extends State<AuthScreen>
           icon: Icons.email_outlined,
           keyboardType: TextInputType.emailAddress,
         ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            key: const Key('forgot-password-link'),
-            onPressed:
-                _isLoading ? null : () => context.push('/forgot-password'),
-            child: const Text('Mot de passe oublié ?'),
-          ),
-        ),
         const SizedBox(height: 12),
         _buildInputField(
           controller: _loginPasswordController,
@@ -755,7 +786,30 @@ class _AuthScreenState extends State<AuthScreen>
             () => _loginPasswordVisible = !_loginPasswordVisible,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 4),
+        SizedBox(
+          width: double.infinity,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              key: const Key('forgot-password-link'),
+              onPressed:
+                  _isLoading ? null : () => context.push('/forgot-password'),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFF77F00),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                minimumSize: const Size(0, 40),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: GoogleFonts.nunito(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: const Text('Mot de passe oublié ?'),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         _buildErrorMessage(),
         SizedBox(
           width: double.infinity,
