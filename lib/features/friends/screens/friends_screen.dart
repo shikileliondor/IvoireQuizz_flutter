@@ -320,6 +320,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
               'Défi créé contre $friendName · code $code copié. Envoyez-le à votre ami.')));
       if (mounted) context.push('/challenge/$code');
     } on DioException catch (error) {
+      // Compte invité : l'écran de sauvegarde s'est déjà ouvert.
+      if (isGuestAccountError(error)) return;
       final body = error.response?.data;
       final message = body is Map ? body['message']?.toString() : null;
       if (mounted) {

@@ -7,10 +7,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/account/account_session.dart';
+import '../../features/account/guest_account.dart';
 import '../../features/account/screens/delete_account_screen.dart';
 import '../../features/auth/screens/auth_screen.dart';
 import '../../features/auth/screens/forgot_password_screen.dart';
 import '../../features/auth/screens/reset_password_screen.dart';
+import '../../features/auth/screens/save_account_screen.dart';
+import '../../features/auth/screens/welcome_screen.dart';
 import '../../features/auth/screens/verify_email_screen.dart';
 import '../../features/campaign/screens/campaign_map_screen.dart';
 import '../../features/friends/screens/friends_screen.dart';
@@ -22,20 +25,56 @@ import '../../features/onboarding/screens/ivoire_quiz_splash_screen.dart';
 import '../../features/onboarding/screens/onboarding_screen.dart';
 import '../../features/profile/screens/profile_screen.dart';
 import '../../features/profile/screens/history_screen.dart';
+import '../../features/profile/widgets/guest_settings.dart';
 import '../../features/quiz/screens/quiz_screen.dart';
 import '../../features/result/screens/result_screen.dart';
 import '../../features/offline/offline_coordinator.dart';
+import '../config/api_config.dart';
 import '../notifications/push_notifications.dart';
 import '../links/auth_app_links.dart';
 import '../theme/app_theme.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
+/// Les Défis sont réservés aux comptes sauvegardés. Les onglets Amis et
+/// Profil affichent eux-mêmes l'écran de sauvegarde ([GuestTabGate]).
+bool isGuestOnlyBlocked(String location) => location.startsWith('/challenge/');
+
+const String _saveForFriendsLocation = '/save-account?reason=friends';
+
+/// Redirection du routeur : un invité qui ouvre un Défi arrive sur l'écran
+/// de sauvegarde.
+String? guestRedirect(String path) =>
+    GuestAccount.isGuest.value && isGuestOnlyBlocked(path)
+        ? _saveForFriendsLocation
+        : null;
+
+/// Ouvre l'écran de sauvegarde (refus `403 guest_account` du serveur).
+void openSaveAccountForFriends() {
+  unawaited(GuestAccount.set(true));
+  final BuildContext? context = appNavigatorKey.currentContext;
+  if (context == null || SaveAccountScreen.isOpen) return;
+  GoRouter.of(context).push(_saveForFriendsLocation);
+}
+
 final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
+  ApiConfig.onGuestAccountRequired = openSaveAccountForFriends;
   return GoRouter(
     navigatorKey: appNavigatorKey,
     initialLocation: '/splash',
+    redirect: (BuildContext context, GoRouterState state) =>
+        guestRedirect(state.uri.path),
     routes: <RouteBase>[
+      GoRoute(
+        path: '/welcome',
+        builder: (BuildContext context, GoRouterState state) =>
+            const WelcomeScreen(),
+      ),
+      GoRoute(
+        path: '/save-account',
+        builder: (BuildContext context, GoRouterState state) =>
+            SaveAccountScreen(reason: state.uri.queryParameters['reason']),
+      ),
       GoRoute(
         path: '/splash',
         builder: (BuildContext context, GoRouterState state) =>
@@ -52,6 +91,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
         // (déconnexion, session expirée, « J'ai déjà un compte »).
         builder: (BuildContext context, GoRouterState state) => AuthScreen(
           showLogin: state.uri.queryParameters['mode'] != 'register',
+          initialEmail: state.uri.queryParameters['email'],
         ),
       ),
       GoRoute(
@@ -140,7 +180,10 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
               GoRoute(
                 path: '/friends',
                 builder: (BuildContext context, GoRouterState state) =>
-                    const FriendsScreen(),
+                    const GuestTabGate(
+                  reason: saveReasonFriends,
+                  child: FriendsScreen(),
+                ),
               ),
             ],
           ),
@@ -149,7 +192,10 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
               GoRoute(
                 path: '/profile',
                 builder: (BuildContext context, GoRouterState state) =>
-                    const ProfileScreen(),
+                    const GuestTabGate(
+                  footer: GuestSettingsLink(),
+                  child: ProfileScreen(),
+                ),
               ),
             ],
           ),
@@ -285,7 +331,7 @@ class SplashScreen extends StatelessWidget {
     } else if (onboardingDone == null) {
       context.go(authAppLinks.takeInitialRoute() ?? '/onboarding');
     } else {
-      context.go(authAppLinks.takeInitialRoute() ?? '/auth');
+      context.go(authAppLinks.takeInitialRoute() ?? '/welcome');
     }
   }
 

@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/config/api_config.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../auth/screens/save_account_screen.dart';
 import '../models/result_rewards.dart';
 import '../models/result_score.dart';
 import '../widgets/result_celebration.dart';
@@ -30,7 +31,12 @@ class ResultScreen extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => GuestSaveReminderTrigger(
+        campaignWon: resultData['campaign_passed'] == true,
+        child: Builder(builder: _buildPage),
+      );
+
+  Widget _buildPage(BuildContext context) {
     final ResultScore score = ResultScore.fromResultData(resultData);
     final int correctAnswers = score.correctAnswers;
     final int totalQuestions = score.totalQuestions;

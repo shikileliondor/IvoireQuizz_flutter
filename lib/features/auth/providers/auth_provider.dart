@@ -35,7 +35,6 @@ class AuthNotifier extends AsyncNotifier<User?> {
     required String pseudo,
     required String email,
     required String password,
-    required String passwordConfirmation,
   }) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
@@ -44,7 +43,6 @@ class AuthNotifier extends AsyncNotifier<User?> {
             pseudo: pseudo,
             email: email,
             password: password,
-            passwordConfirmation: passwordConfirmation,
           );
       await storage.setToken(result.token);
       return result.user;

@@ -42,7 +42,32 @@ class ApiConfig {
       );
     }
     dio.interceptors.add(_ApiDurationLogInterceptor());
+    dio.interceptors.add(_GuestAccountInterceptor());
     return dio;
+  }
+
+  /// Appelé quand le serveur refuse une action à un compte invité
+  /// (`403`, `errors.reason = "guest_account"`). L'app y ouvre l'écran de
+  /// sauvegarde du compte.
+  static void Function()? onGuestAccountRequired;
+}
+
+/// `403` avec `errors.reason = "guest_account"` : action réservée aux comptes
+/// sauvegardés (amis, défis).
+bool isGuestAccountError(Object? error) {
+  if (error is! DioException) return false;
+  final Response<dynamic>? response = error.response;
+  if (response?.statusCode != 403) return false;
+  final dynamic body = response?.data;
+  final dynamic errors = body is Map ? body['errors'] : null;
+  return errors is Map && errors['reason'] == 'guest_account';
+}
+
+class _GuestAccountInterceptor extends Interceptor {
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) {
+    if (isGuestAccountError(err)) ApiConfig.onGuestAccountRequired?.call();
+    handler.next(err);
   }
 }
 

@@ -29,7 +29,6 @@ class AuthApi {
     required String pseudo,
     required String email,
     required String password,
-    required String passwordConfirmation,
   }) async {
     final res = await _client.post<Map<String, dynamic>>(
       '/auth/register',
@@ -38,7 +37,6 @@ class AuthApi {
         'name': pseudo,
         'email': email,
         'password': password,
-        'password_confirmation': passwordConfirmation,
       },
       parser: (raw) => raw as Map<String, dynamic>,
     );
@@ -100,7 +98,6 @@ class AuthApi {
           'email': email,
           'token': token,
           'password': password,
-          'password_confirmation': password,
         },
       );
 }

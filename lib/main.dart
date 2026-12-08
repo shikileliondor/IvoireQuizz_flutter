@@ -10,6 +10,7 @@ import 'core/notifications/push_notifications.dart';
 import 'core/links/auth_app_links.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'features/account/guest_account.dart';
 import 'features/offline/offline_coordinator.dart';
 
 Future<void> main() async {
@@ -27,6 +28,7 @@ Future<void> main() async {
   appHighContrast.value = highContrast;
   appReduceMotion.value = reduceMotion;
   await AppAudioController.instance.initialize();
+  await GuestAccount.load();
   runApp(const ProviderScope(child: IvoireQuizApp()));
   unawaited(OfflineCoordinator.instance.start());
   // Après l'affichage : n'allonge pas le démarrage et la demande

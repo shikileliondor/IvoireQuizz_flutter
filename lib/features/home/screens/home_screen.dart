@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -12,6 +13,7 @@ import '../../../core/config/api_config.dart';
 import '../../../core/format/compact_count.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/user/player_name.dart';
+import '../../account/guest_account.dart';
 import '../../auth/welcome_gift.dart';
 import '../../offline/offline_coordinator.dart';
 import '../../quiz/screens/quiz_screen.dart' show activeQuizDraftNotifier;
@@ -45,6 +47,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     savedPseudoNotifier.addListener(_onPseudoSaved);
     OfflineCoordinator.instance.serverDataVersion
         .addListener(_onServerDataChanged);
+    // Compte invité sauvegardé : le solde contient le cadeau, on recharge.
+    GuestAccount.isGuest.addListener(_onServerDataChanged);
     _welcomeGift = WelcomeGift.take();
     final welcomeGift = _welcomeGift;
     if (welcomeGift != null) {
@@ -63,6 +67,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     savedPseudoNotifier.removeListener(_onPseudoSaved);
     OfflineCoordinator.instance.serverDataVersion
         .removeListener(_onServerDataChanged);
+    GuestAccount.isGuest.removeListener(_onServerDataChanged);
     _loadDataFuture = null;
     super.dispose();
   }
@@ -213,6 +218,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             : userData;
         if (rawUser != null && rawUser is Map) {
           _user = Map<String, dynamic>.from(rawUser);
+          unawaited(GuestAccount.updateFromUser(rawUser));
           // Le serveur a pris le relais : le solde de bienvenue n'a plus
           // à masquer le cache aux rechargements suivants.
           _welcomeGift = null;
@@ -954,8 +960,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         (category['name'] as String?)?.trim().isNotEmpty == true
             ? (category['name'] as String).trim()
             : 'Catégorie';
-    final int questionsCount =
-        (category['questions_count'] as num?)?.toInt() ?? 0;
 
     return GestureDetector(
       onTap: () => openQuickLaunchCategory(context, category, _selectedMode),
@@ -991,15 +995,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: AppColors.textDark,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '$questionsCount questions disponibles',
-                    style: GoogleFonts.nunito(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w400,
-                      color: AppColors.textGray,
                     ),
                   ),
                 ],

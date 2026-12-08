@@ -13,12 +13,18 @@ import '../../../core/config/api_config.dart';
 import '../../../core/notifications/push_notifications.dart';
 import '../../../core/user/player_name.dart';
 import '../../account/account_session.dart';
+import '../../account/guest_account.dart';
+import '../google_id_token.dart' as google_id;
 import '../welcome_gift.dart';
 import '../widgets/legal_consent_text.dart';
+import '../widgets/password_field.dart';
 
 class AuthScreen extends StatefulWidget {
   final bool showLogin;
-  const AuthScreen({super.key, this.showLogin = true});
+
+  /// E-mail déjà saisi (compte existant trouvé à la sauvegarde invité).
+  final String? initialEmail;
+  const AuthScreen({super.key, this.showLogin = true, this.initialEmail});
 
   @override
   State<AuthScreen> createState() => _AuthScreenState();
@@ -35,9 +41,7 @@ class _AuthScreenState extends State<AuthScreen>
   final _nameController = TextEditingController();
   final _registerEmailController = TextEditingController();
   final _registerPasswordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
   bool _registerPasswordVisible = false;
-  bool _confirmPasswordVisible = false;
 
   // Login controllers
   final _loginEmailController = TextEditingController();
@@ -47,6 +51,7 @@ class _AuthScreenState extends State<AuthScreen>
   @override
   void initState() {
     super.initState();
+    _loginEmailController.text = widget.initialEmail ?? '';
     _tabController = TabController(
       length: 2,
       vsync: this,
@@ -71,7 +76,6 @@ class _AuthScreenState extends State<AuthScreen>
     _nameController.dispose();
     _registerEmailController.dispose();
     _registerPasswordController.dispose();
-    _confirmPasswordController.dispose();
     _loginEmailController.dispose();
     _loginPasswordController.dispose();
     super.dispose();
@@ -79,16 +83,22 @@ class _AuthScreenState extends State<AuthScreen>
 
   Dio _createDio() => ApiConfig.createDio();
 
-  static const String _configuredGoogleWebClientId = String.fromEnvironment(
-    'GOOGLE_WEB_CLIENT_ID',
-    defaultValue:
-        '121288560456-jj4rih1vl48d655tklm6n30o0g17d5f7.apps.googleusercontent.com',
-  );
+  static String? get _googleWebClientId => google_id.googleWebClientId;
 
-  static String? get _googleWebClientId =>
-      _configuredGoogleWebClientId.trim().isEmpty
-          ? null
-          : _configuredGoogleWebClientId.trim();
+  /// Enregistre la session d'un compte sauvegardé. Un invité qui se connecte
+  /// à un autre compte perd sa progression locale (parties, caches).
+  Future<void> _storeSession(
+    dynamic token,
+    AuthMethod method,
+    dynamic responseData,
+  ) async {
+    if (GuestAccount.isGuest.value) await AccountSession.clearLocalData();
+    await _storage.write(key: 'auth_token', value: token as String);
+    await AccountSession.saveAuthMethod(method);
+    final dynamic data = responseData is Map ? responseData['data'] : null;
+    await GuestAccount.set(false);
+    await GuestAccount.updateFromUser(data is Map ? data['user'] : null);
+  }
 
   static const String _missingGoogleIdTokenMessage =
       'Impossible de récupérer le token Google. '
@@ -135,16 +145,11 @@ class _AuthScreenState extends State<AuthScreen>
       });
       return;
     }
-    if (_registerPasswordController.text.length < 8) {
+    final String? passwordError =
+        validatePassword(_registerPasswordController.text);
+    if (passwordError != null) {
       setState(() {
-        _errorMessage = 'Le mot de passe doit contenir au moins 8 caractères';
-        _isLoading = false;
-      });
-      return;
-    }
-    if (_registerPasswordController.text != _confirmPasswordController.text) {
-      setState(() {
-        _errorMessage = 'Les mots de passe ne correspondent pas';
+        _errorMessage = passwordError;
         _isLoading = false;
       });
       return;
@@ -159,14 +164,12 @@ class _AuthScreenState extends State<AuthScreen>
           'name': _nameController.text.trim(),
           'email': _registerEmailController.text.trim(),
           'password': _registerPasswordController.text,
-          'password_confirmation': _confirmPasswordController.text,
         },
       );
 
       if (response.statusCode == 201) {
         final token = response.data['data']['token'];
-        await _storage.write(key: 'auth_token', value: token);
-        await AccountSession.saveAuthMethod(AuthMethod.password);
+        await _storeSession(token, AuthMethod.password, response.data);
         WelcomeGift.offerFromRegister(response.data);
         unawaited(PushNotifications.registerDevice());
         if (mounted) context.go('/home');
@@ -219,8 +222,7 @@ class _AuthScreenState extends State<AuthScreen>
 
       if (response.statusCode == 200) {
         final token = response.data['data']['token'];
-        await _storage.write(key: 'auth_token', value: token);
-        await AccountSession.saveAuthMethod(AuthMethod.password);
+        await _storeSession(token, AuthMethod.password, response.data);
         unawaited(PushNotifications.registerDevice());
         if (mounted) context.go('/home');
       }
@@ -296,8 +298,7 @@ class _AuthScreenState extends State<AuthScreen>
         return;
       }
 
-      await _storage.write(key: 'auth_token', value: token);
-      await AccountSession.saveAuthMethod(AuthMethod.google);
+      await _storeSession(token, AuthMethod.google, responseData);
       WelcomeGift.offerFromGoogle(responseData);
       unawaited(PushNotifications.registerDevice());
       if (mounted) context.go('/home');
@@ -707,24 +708,12 @@ class _AuthScreenState extends State<AuthScreen>
         _buildInputField(
           controller: _registerPasswordController,
           label: 'Mot de passe',
-          hint: '8 caractères minimum',
+          hint: passwordTooShortMessage,
           icon: Icons.lock_outline,
           isPassword: true,
           isVisible: _registerPasswordVisible,
           onToggleVisibility: () => setState(
             () => _registerPasswordVisible = !_registerPasswordVisible,
-          ),
-        ),
-        const SizedBox(height: 12),
-        _buildInputField(
-          controller: _confirmPasswordController,
-          label: 'Confirmer le mot de passe',
-          hint: 'Répétez votre mot de passe',
-          icon: Icons.lock_outline,
-          isPassword: true,
-          isVisible: _confirmPasswordVisible,
-          onToggleVisibility: () => setState(
-            () => _confirmPasswordVisible = !_confirmPasswordVisible,
           ),
         ),
         const SizedBox(height: 16),

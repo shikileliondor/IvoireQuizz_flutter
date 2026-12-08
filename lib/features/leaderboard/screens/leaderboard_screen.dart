@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/config/api_config.dart';
 import '../../../core/user/player_name.dart';
+import '../../account/guest_account.dart';
 import '../utils/leaderboard_score.dart';
 import '../utils/leaderboard_page.dart';
 
@@ -65,11 +66,23 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     _loadCurrentUser();
     _loadGlobal();
     _tabController.addListener(_handleTabChanged);
+    GuestAccount.isGuest.addListener(_onGuestChanged);
+  }
+
+  /// Compte sauvegardé : le rang et les amis du joueur réapparaissent.
+  void _onGuestChanged() {
+    if (!mounted) return;
+    setState(() {});
+    if (!GuestAccount.isGuest.value) {
+      _loadGlobal();
+      if (_tabController.index == 2) _loadFriends();
+    }
   }
 
   @override
   void dispose() {
     _tabController.removeListener(_handleTabChanged);
+    GuestAccount.isGuest.removeListener(_onGuestChanged);
     _currentUserLoadFuture = null;
     _globalLoadFuture = null;
     _weeklyLoadFuture = null;
@@ -293,6 +306,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   }
 
   Future<void> _loadFriends() {
+    // Un invité n'a pas d'amis : le serveur refuserait la demande.
+    if (GuestAccount.isGuest.value) return Future<void>.value();
     final Future<void>? runningLoad = _friendsLoadFuture;
     if (runningLoad != null) return runningLoad;
 
@@ -523,7 +538,25 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
               ),
             ],
           ),
-          if (_tabController.index != 2 && (rank != null || points != null))
+          if (GuestAccount.isGuest.value)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 8),
+              child: TextButton(
+                key: const Key('guest-rank-save'),
+                onPressed: () => context.push('/save-account'),
+                style: TextButton.styleFrom(foregroundColor: _orange),
+                child: Text(
+                  'Sauvegarde ton compte pour apparaître au classement  ›',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.nunito(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            )
+          else if (_tabController.index != 2 &&
+              (rank != null || points != null))
             Padding(
               padding: const EdgeInsets.only(top: 4, bottom: 12),
               child: Column(
@@ -712,6 +745,36 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   }
 
   Widget _buildFriendsTab() {
+    if (GuestAccount.isGuest.value) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                'Sauvegarde ton compte pour jouer avec tes amis',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.nunito(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: _textDark,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: () => context.push('/save-account?reason=friends'),
+                style: ElevatedButton.styleFrom(backgroundColor: _orange),
+                child: const Text(
+                  'Sauvegarder mon compte',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (_isLoadingFriends) {
       return const Center(
         child: CircularProgressIndicator(color: _orange),

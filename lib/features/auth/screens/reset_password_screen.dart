@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/config/api_config.dart';
+import '../widgets/password_field.dart';
 
 typedef ResetPasswordRequest = Future<void> Function({
   required String email,
@@ -11,15 +12,7 @@ typedef ResetPasswordRequest = Future<void> Function({
   required String password,
 });
 
-String? validateResetPasswords(String password, String confirmation) {
-  if (password.length < 8) {
-    return 'Le mot de passe doit contenir au moins 8 caractères.';
-  }
-  if (password != confirmation) {
-    return 'Les mots de passe ne correspondent pas.';
-  }
-  return null;
-}
+String? validateResetPassword(String password) => validatePassword(password);
 
 class ResetPasswordScreen extends StatefulWidget {
   const ResetPasswordScreen({
@@ -41,22 +34,17 @@ class ResetPasswordScreen extends StatefulWidget {
 
 class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   final _password = TextEditingController();
-  final _confirmation = TextEditingController();
-  bool _passwordVisible = false;
-  bool _confirmationVisible = false;
   bool _loading = false;
   String? _error;
 
   @override
   void dispose() {
     _password.dispose();
-    _confirmation.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    final validation =
-        validateResetPasswords(_password.text, _confirmation.text);
+    final validation = validateResetPassword(_password.text);
     if (validation != null) {
       setState(() => _error = validation);
       return;
@@ -79,7 +67,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
             'email': widget.email,
             'token': widget.token,
             'password': _password.text,
-            'password_confirmation': _confirmation.text,
           },
         );
       }
@@ -104,29 +91,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     }
   }
 
-  Widget _passwordField({
-    required Key key,
-    required TextEditingController controller,
-    required String label,
-    required bool visible,
-    required VoidCallback toggle,
-  }) =>
-      TextField(
-        key: key,
-        controller: controller,
-        enabled: !_loading,
-        obscureText: !visible,
-        autofillHints: const <String>[AutofillHints.newPassword],
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: const Icon(Icons.lock_outline),
-          suffixIcon: IconButton(
-            onPressed: toggle,
-            icon: Icon(visible ? Icons.visibility_off : Icons.visibility),
-          ),
-        ),
-      );
-
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Nouveau mot de passe')),
@@ -142,23 +106,11 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            _passwordField(
+            PasswordField(
               key: const Key('reset-password'),
               controller: _password,
               label: 'Nouveau mot de passe',
-              visible: _passwordVisible,
-              toggle: () =>
-                  setState(() => _passwordVisible = !_passwordVisible),
-            ),
-            const SizedBox(height: 16),
-            _passwordField(
-              key: const Key('reset-confirmation'),
-              controller: _confirmation,
-              label: 'Confirmer le mot de passe',
-              visible: _confirmationVisible,
-              toggle: () => setState(
-                () => _confirmationVisible = !_confirmationVisible,
-              ),
+              enabled: !_loading,
             ),
             if (_error != null) ...<Widget>[
               const SizedBox(height: 12),

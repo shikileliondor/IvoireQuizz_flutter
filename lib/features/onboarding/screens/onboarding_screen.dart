@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+
+import '../../auth/screens/welcome_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -19,7 +19,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   late final PageController _pageController;
   int _currentPage = 0;
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
   @override
   void initState() {
@@ -44,13 +43,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  /// « Créer mon compte » et « Passer » : nouveau joueur, onglet Inscription.
-  Future<void> _finishOnboarding() async {
-    await _storage.write(key: 'onboarding_done', value: 'true');
-    if (mounted) {
-      context.go('/auth?mode=register');
-    }
-  }
+  /// « Passer » : va à la dernière page, celle des deux choix.
+  void _skipToLastPage() => _pageController.animateToPage(
+        2,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +93,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               child: Padding(
                 padding: const EdgeInsets.only(right: 16),
                 child: TextButton(
-                  onPressed: _finishOnboarding,
+                  onPressed: _skipToLastPage,
                   child: Text(
                     'Passer',
                     style: GoogleFonts.nunito(
@@ -427,62 +425,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
               ),
             ),
-          if (_currentPage == 2)
-            Column(
-              children: [
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: ElevatedButton(
-                    onPressed: _finishOnboarding,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _orange,
-                      shape: RoundedRectangleBorder(
-                        borderRadius:
-                            const BorderRadius.all(Radius.circular(16)),
-                      ),
-                    ),
-                    child: Text(
-                      'Créer mon compte',
-                      style: GoogleFonts.nunito(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                GestureDetector(
-                  onTap: () async {
-                    await _storage.write(key: 'onboarding_done', value: 'true');
-                    if (mounted) context.go('/auth?mode=login');
-                  },
-                  child: RichText(
-                    text: TextSpan(
-                      children: [
-                        TextSpan(
-                          text: 'J\'ai déjà un compte — ',
-                          style: GoogleFonts.nunito(
-                            fontSize: 14,
-                            color: _textGray,
-                          ),
-                        ),
-                        TextSpan(
-                          text: 'Connexion',
-                          style: GoogleFonts.nunito(
-                            fontSize: 14,
-                            color: _orange,
-                            decoration: TextDecoration.underline,
-                            decorationColor: _orange,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          // « Jouer maintenant » (compte invité) ou « J'ai déjà un compte ».
+          if (_currentPage == 2) const GuestStartActions(),
         ],
       ),
     );

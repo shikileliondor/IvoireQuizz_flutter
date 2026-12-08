@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,8 +10,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/config/api_config.dart';
+import '../../account/guest_account.dart';
+import '../../account/sign_out.dart';
 import '../../offline/offline_coordinator.dart';
-import '../../../core/notifications/push_notifications.dart';
 import '../../../core/user/player_name.dart';
 import '../widgets/profile_menu.dart';
 
@@ -44,6 +47,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     OfflineCoordinator.instance.serverDataVersion
         .addListener(_onServerDataChanged);
+    // Compte sauvegardé : le solde contient le cadeau, on recharge.
+    GuestAccount.isGuest.addListener(_onServerDataChanged);
     _loadData();
   }
 
@@ -51,6 +56,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void dispose() {
     OfflineCoordinator.instance.serverDataVersion
         .removeListener(_onServerDataChanged);
+    GuestAccount.isGuest.removeListener(_onServerDataChanged);
     _loadDataFuture = null;
     super.dispose();
   }
@@ -109,6 +115,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _isLoading = false;
         _loadDataFuture = null;
       });
+      unawaited(GuestAccount.updateFromUser(_user));
 
       // Render the account as soon as /me responds. Each secondary section
       // updates the screen when its own request completes.
@@ -228,23 +235,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (mounted) {
       setState(() => _isLoggingOut = true);
     }
-    try {
-      // Avant /auth/logout : la désinscription a besoin du jeton encore valide.
-      await PushNotifications.unregisterDevice();
-      final token = await _storage.read(key: 'auth_token');
-      if (!mounted) return;
-
-      final dio = ApiConfig.createDio(authToken: token);
-      await dio.post('/auth/logout');
-      if (!mounted) return;
-    } catch (e) {
-      debugPrint('LOGOUT ERROR: $e');
-    } finally {
-      await _storage.deleteAll();
-      // La file et les paquets hors ligne appartiennent à ce joueur.
-      await OfflineCoordinator.instance.clearUserData();
-      if (mounted) context.go('/auth');
-    }
+    await signOut();
+    if (mounted) context.go('/auth');
   }
 
   Future<void> _resendVerification() async {
@@ -425,18 +417,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildPageHeading(),
+                _buildPageHeading(name, email, friendCode),
                 if (_user?['email_verified_at'] == null)
                   _buildUnverifiedEmailBanner(),
                 _buildHeader(name, friendCode, level),
                 _buildStatsSection(
                     gamesPlayed, bestScore, successRate, totalScore),
                 _buildProgressGroup(categoryStats),
-                _buildInviteGroup(friendCode),
-                _buildSettingsGroup(name, email, friendCode),
-                _buildHelpGroup(),
-                const SizedBox(height: 24),
-                _buildLogoutButton(),
                 const SizedBox(height: 24),
               ],
             ),
@@ -446,7 +433,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildPageHeading() => Padding(
+  /// Réglages, aide, infos légales et déconnexion : rangés derrière la roue
+  /// pour garder le profil léger.
+  void _openSettings(String name, String email, String friendCode) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          title: Text(
+            'Réglages',
+            style: GoogleFonts.nunito(
+              fontWeight: FontWeight.w900,
+              color: _textDark,
+            ),
+          ),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.only(bottom: 32),
+          children: <Widget>[
+            _buildSettingsGroup(name, email, friendCode),
+            _buildHelpGroup(),
+            const SizedBox(height: 24),
+            _buildLogoutButton(),
+          ],
+        ),
+      ),
+    ));
+  }
+
+  Widget _buildPageHeading(String name, String email, String friendCode) =>
+      Padding(
         padding: const EdgeInsets.fromLTRB(22, 20, 10, 4),
         child: Row(
           children: [
@@ -458,14 +476,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       color: _textDark)),
             ),
             IconButton(
-              tooltip: 'Aide du jeu',
-              onPressed: () => context.push('/help'),
-              icon: const Icon(Icons.help_outline_rounded, color: _orange),
-            ),
-            IconButton(
-              tooltip: 'Actualiser le profil',
-              onPressed: _isLoading ? null : _loadData,
-              icon: const Icon(Icons.refresh_rounded, color: _orange),
+              key: const Key('profile-settings'),
+              tooltip: 'Réglages',
+              onPressed: () => _openSettings(name, email, friendCode),
+              icon: const Icon(Icons.settings_outlined, color: _orange),
             ),
           ],
         ),
@@ -561,20 +575,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return '$unlocked/${_badges.length} badges · '
         '${_objectives.length} objectifs';
   }
-
-  Widget _buildInviteGroup(String friendCode) => ProfileMenuGroup(
-        title: 'Inviter',
-        children: [
-          ProfileMenuTile(
-            icon: Icons.share_rounded,
-            title: 'Partager le jeu',
-            subtitle: friendCode == '------'
-                ? 'Appuie ici puis choisis WhatsApp'
-                : 'WhatsApp · Code ami : $friendCode',
-            onTap: _shareInviteMessage,
-          ),
-        ],
-      );
 
   Widget _buildSettingsGroup(String name, String email, String friendCode) =>
       ProfileMenuGroup(
@@ -769,6 +769,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               fontSize: 12,
                               color: _textGray,
                               fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                key: const Key('profile-invite'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: _shareInviteMessage,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF3E8),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.share_rounded, size: 13, color: _orange),
+                      const SizedBox(width: 4),
+                      Text('Inviter',
+                          style: GoogleFonts.nunito(
+                              fontSize: 12,
+                              color: _orange,
+                              fontWeight: FontWeight.w800)),
                     ],
                   ),
                 ),

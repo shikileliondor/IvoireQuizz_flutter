@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../offline/offline_coordinator.dart';
 import '../quiz/screens/quiz_screen.dart' show activeQuizDraftNotifier;
+import 'guest_account.dart';
 
 /// Méthode de connexion du joueur sur cet appareil. La suppression de compte
 /// demande le mot de passe, que les comptes Google n'ont pas.
@@ -42,6 +43,7 @@ class AccountSession {
   static Future<void> clearCredentials() async {
     await _storage.delete(key: _tokenKey);
     await _storage.delete(key: _authMethodKey);
+    await GuestAccount.clear();
   }
 
   /// Efface la session et tout ce que l'app a mis en cache pour le joueur :

@@ -52,16 +52,31 @@ class WelcomeGift {
 }
 
 /// « Bienvenue ! Tu reçois N pièces pour commencer ».
-Future<void> showWelcomeGiftDialog(BuildContext context, int coins) =>
+Future<void> showWelcomeGiftDialog(
+  BuildContext context,
+  int coins, {
+  String title = 'Bienvenue !',
+  String? message,
+}) =>
     showDialog<void>(
       context: context,
-      builder: (_) => WelcomeGiftDialog(coins: coins),
+      builder: (_) =>
+          WelcomeGiftDialog(coins: coins, title: title, message: message),
     );
 
 class WelcomeGiftDialog extends StatelessWidget {
-  const WelcomeGiftDialog({super.key, required this.coins});
+  const WelcomeGiftDialog({
+    super.key,
+    required this.coins,
+    this.title = 'Bienvenue !',
+    this.message,
+  });
 
   final int coins;
+  final String title;
+
+  /// Texte sous le montant ; par défaut « Tu reçois N pièces pour commencer ».
+  final String? message;
 
   @override
   Widget build(BuildContext context) {
@@ -100,7 +115,7 @@ class WelcomeGiftDialog extends StatelessWidget {
                   .shake(delay: 500.ms, hz: 3, duration: 400.ms),
               const SizedBox(height: 16),
               Text(
-                'Bienvenue !',
+                title,
                 style: GoogleFonts.nunito(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
@@ -118,7 +133,7 @@ class WelcomeGiftDialog extends StatelessWidget {
                   ),
               const SizedBox(height: 12),
               Text(
-                'Tu reçois $coins $unit pour commencer',
+                message ?? 'Tu reçois $coins $unit pour commencer',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.nunito(
                   fontSize: 16,

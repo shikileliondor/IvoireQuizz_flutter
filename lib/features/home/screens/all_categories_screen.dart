@@ -144,10 +144,6 @@ class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
                                         true
                                     ? (category['name'] as String).trim()
                                     : 'Catégorie';
-                            final int questionsCount =
-                                (category['questions_count'] as num?)
-                                        ?.toInt() ??
-                                    0;
 
                             return GestureDetector(
                               onTap: () => openQuickLaunchCategory(
@@ -188,15 +184,6 @@ class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
                                               fontSize: 15,
                                               fontWeight: FontWeight.w700,
                                               color: AppColors.textDark,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            '$questionsCount questions disponibles',
-                                            style: GoogleFonts.nunito(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w400,
-                                              color: AppColors.textGray,
                                             ),
                                           ),
                                         ],

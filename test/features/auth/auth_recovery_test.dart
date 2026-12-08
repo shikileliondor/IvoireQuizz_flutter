@@ -61,10 +61,9 @@ void main() {
     expect(destination, startsWith('/verify-email'));
   });
 
-  test('la validation locale compare les deux mots de passe', () {
-    expect(validateResetPasswords('court', 'court'), isNotNull);
-    expect(validateResetPasswords('MotDePasse123', 'différent'), isNotNull);
-    expect(validateResetPasswords('MotDePasse123', 'MotDePasse123'), isNull);
+  test('le nouveau mot de passe demande 6 caractères minimum', () {
+    expect(validateResetPassword('court'), '6 caractères minimum');
+    expect(validateResetPassword('abcdef'), isNull);
   });
 
   testWidgets('mot de passe oublié conserve un message neutre en erreur',
@@ -147,8 +146,6 @@ void main() {
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     await tester.enterText(
         find.byKey(const Key('reset-password')), 'MotDePasse123');
-    await tester.enterText(
-        find.byKey(const Key('reset-confirmation')), 'MotDePasse123');
     await tester.tap(find.byKey(const Key('reset-submit')));
     await tester.pumpAndSettle();
     expect(find.text('Connexion'), findsOneWidget);
