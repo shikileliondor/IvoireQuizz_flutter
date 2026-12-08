@@ -468,7 +468,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildHeader() {
-    final String displayName = playerDisplayName(_user);
+    // Invité : le pseudo généré (« joueur16 ») n'est pas le sien.
+    final String displayName =
+        GuestAccount.isGuest.value ? 'Joueur' : playerDisplayName(_user);
     final int score = (_user?['total_score'] as num?)?.toInt() ?? 0;
     final int coins = (_user?['coins'] as num?)?.toInt() ?? 0;
 
