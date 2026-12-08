@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../quiz/utils/logo_mode.dart';
+import '../utils/category_style.dart';
 
 class AllCategoriesScreen extends StatefulWidget {
   const AllCategoriesScreen({
@@ -27,31 +28,6 @@ class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
-  }
-
-  ({Color bgColor, Color iconColor, IconData icon}) _getCategoryStyle(
-      int index) {
-    switch (index % 3) {
-      case 0:
-        return (
-          bgColor: const Color(0xFFFFF3E8),
-          iconColor: const Color(0xFFF77F00),
-          icon: Icons.menu_book_rounded,
-        );
-      case 1:
-        return (
-          bgColor: const Color(0xFFE8F5E9),
-          iconColor: const Color(0xFF22C55E),
-          icon: Icons.location_on_rounded,
-        );
-      case 2:
-      default:
-        return (
-          bgColor: const Color(0xFFFFFDE8),
-          iconColor: const Color(0xFFFFB300),
-          icon: Icons.restaurant_rounded,
-        );
-    }
   }
 
   @override
@@ -130,13 +106,8 @@ class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
                           itemBuilder: (BuildContext context, int index) {
                             final Map<String, dynamic> category =
                                 filtered[index];
-                            final ({
-                              Color bgColor,
-                              Color iconColor,
-                              IconData icon
-                            }) style = isLogoCategory(category)
-                                ? logoCategoryStyle
-                                : _getCategoryStyle(index);
+                            final CategoryStyle style =
+                                categoryStyleFor(category, index);
                             final String categoryName =
                                 (category['name'] as String?)
                                             ?.trim()

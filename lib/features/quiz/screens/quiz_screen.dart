@@ -1150,6 +1150,9 @@ class _QuizScreenState extends State<QuizScreen> {
             'accuracy': payload['accuracy'] ?? 0,
             'answers': _answers,
             'rewards': payload['rewards'],
+            'unlocked_badges': payload['unlocked_badges'],
+            'streak': payload['streak'],
+            'city_completed': payload['city_completed'],
           });
         }
       } on DioException catch (error) {

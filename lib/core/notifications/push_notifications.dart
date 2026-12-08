@@ -117,6 +117,11 @@ class PushNotifications {
       case 'friend_request':
       case 'friend_accepted':
         return '/friends';
+      case 'league_season_ending':
+      case 'league_season_result':
+        return '/league';
+      case 'streak_at_risk':
+        return '/home';
       default:
         return null;
     }
@@ -128,7 +133,8 @@ class PushNotifications {
     if (location == null) return false;
     return location == '/campaign/quiz' ||
         location.startsWith('/quiz/') ||
-        location.startsWith('/challenge/');
+        location.startsWith('/challenge/') ||
+        location == '/league/play';
   }
 
   /// Prépare l'affichage des notifications au premier plan (Android seulement)

@@ -9,15 +9,19 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/celebrations/celebrations.dart';
 import '../../../core/config/api_config.dart';
+import '../../../core/config/app_features.dart';
 import '../../../core/format/compact_count.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/user/player_name.dart';
 import '../../account/guest_account.dart';
 import '../../auth/welcome_gift.dart';
+import '../../league/widgets/league_widgets.dart';
 import '../../offline/offline_coordinator.dart';
 import '../../quiz/screens/quiz_screen.dart' show activeQuizDraftNotifier;
 import '../../quiz/utils/logo_mode.dart';
+import '../utils/category_style.dart';
 import '../utils/dashboard_counters.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -49,6 +53,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         .addListener(_onServerDataChanged);
     // Compte invité sauvegardé : le solde contient le cadeau, on recharge.
     GuestAccount.isGuest.addListener(_onServerDataChanged);
+    AppFeatures.campaignEnabled.addListener(_onFeaturesChanged);
+    AppFeatures.leagueEnabled.addListener(_onFeaturesChanged);
     _welcomeGift = WelcomeGift.take();
     final welcomeGift = _welcomeGift;
     if (welcomeGift != null) {
@@ -68,6 +74,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     OfflineCoordinator.instance.serverDataVersion
         .removeListener(_onServerDataChanged);
     GuestAccount.isGuest.removeListener(_onServerDataChanged);
+    AppFeatures.campaignEnabled.removeListener(_onFeaturesChanged);
+    AppFeatures.leagueEnabled.removeListener(_onFeaturesChanged);
     _loadDataFuture = null;
     super.dispose();
   }
@@ -198,6 +206,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         dio.get<dynamic>('/auth/me'),
         dio.get<dynamic>('/categories'),
       ]);
+      // L'admin a pu masquer ou réafficher la Campagne.
+      unawaited(AppFeatures.refresh(dio: dio));
 
       final userData = results[0].data['data'];
       final categoriesData = results[1].data['data'];
@@ -229,6 +239,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       });
 
       await _saveHomeCache();
+      unawaited(_celebrateLevelUp());
       await Future.wait<void>(<Future<void>>[
         _loadCampaignStars(dio),
         _loadLastSession(dio),
@@ -299,6 +310,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
+  Future<void> _celebrateLevelUp() async {
+    final Celebration? item = await levelUpCelebration(
+      userId: _user?['id'],
+      level: _user?['level'],
+    );
+    if (item != null && mounted) {
+      await Celebrations.show(context, <Celebration>[item]);
+    }
+  }
+
   Future<void> _saveHomeCache() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -330,31 +351,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return 'Il y a ${diff.inHours}h';
     }
     return 'Il y a ${diff.inDays}j';
-  }
-
-  ({Color bgColor, Color iconColor, IconData icon}) _getCategoryStyle(
-      int index) {
-    switch (index % 3) {
-      case 0:
-        return (
-          bgColor: const Color(0xFFFFF3E8),
-          iconColor: const Color(0xFFF77F00),
-          icon: Icons.menu_book_rounded,
-        );
-      case 1:
-        return (
-          bgColor: const Color(0xFFE8F5E9),
-          iconColor: const Color(0xFF22C55E),
-          icon: Icons.location_on_rounded,
-        );
-      case 2:
-      default:
-        return (
-          bgColor: const Color(0xFFFFFDE8),
-          iconColor: const Color(0xFFFFB300),
-          icon: Icons.restaurant_rounded,
-        );
-    }
   }
 
   Widget _buildSkeleton() {
@@ -450,8 +446,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 const SizedBox(height: 16),
                 _buildHeader(),
                 const SizedBox(height: 18),
-                _buildCampaignAccess(),
-                const SizedBox(height: 20),
+                // Ligue : visible seulement si l'admin l'a activée.
+                if (AppFeatures.leagueEnabled.value) ...<Widget>[
+                  const LeagueHomeCard(),
+                  const SizedBox(height: 12),
+                ],
+                // Masquée depuis l'admin Laravel.
+                if (AppFeatures.campaignEnabled.value) ...<Widget>[
+                  _buildCampaignAccess(),
+                  const SizedBox(height: 20),
+                ],
                 _buildModePicker(),
                 _buildResumeDraft(),
                 const SizedBox(height: 24),
@@ -712,6 +716,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  void _onFeaturesChanged() {
+    if (mounted) setState(() {});
+  }
+
   Widget _buildCampaignAccess() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -939,10 +947,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (BuildContext context, int index) {
               final Map<String, dynamic> category = previewCategories[index];
-              final ({Color bgColor, Color iconColor, IconData icon}) style =
-                  isLogoCategory(category)
-                      ? logoCategoryStyle
-                      : _getCategoryStyle(index);
+              final CategoryStyle style = categoryStyleFor(category, index);
 
               return _buildCategoryCard(
                 category: category,
@@ -956,7 +961,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildCategoryCard({
     required Map<String, dynamic> category,
-    required ({Color bgColor, Color iconColor, IconData icon}) style,
+    required CategoryStyle style,
   }) {
     final String categoryName =
         (category['name'] as String?)?.trim().isNotEmpty == true

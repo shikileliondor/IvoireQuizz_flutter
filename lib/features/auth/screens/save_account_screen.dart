@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../core/celebrations/celebrations.dart';
 import '../../../core/user/player_name.dart';
 import '../../account/guest_account.dart';
 import '../data/guest_auth_service.dart';
@@ -19,6 +20,7 @@ const String saveReasonFriends = 'friends';
 
 const String saveFriendsMessage =
     'Sauvegarde ton compte pour jouer avec tes amis';
+const String saveLeagueMessage = 'Sauvegarde ton compte pour jouer en Ligue';
 const String saveProgressMessage =
     'Sauvegarde ta progression et reçois 300 pièces';
 const String accountExistsMessage = 'Ce compte existe déjà. Te connecter ? '
@@ -240,9 +242,11 @@ class _SaveAccountScreenState extends State<SaveAccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final String headline = widget.reason == saveReasonFriends
-        ? saveFriendsMessage
-        : saveProgressMessage;
+    final String headline = switch (widget.reason) {
+      saveReasonFriends => saveFriendsMessage,
+      'league' => saveLeagueMessage,
+      _ => saveProgressMessage,
+    };
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: widget.embedded
@@ -482,6 +486,8 @@ class _GuestSaveReminderTriggerState extends State<GuestSaveReminderTrigger> {
     if (!show || !mounted) return;
     // Laisse le temps de voir le score avant le rappel.
     await Future<void>.delayed(const Duration(seconds: 2));
+    // Les félicitations passent d'abord.
+    await Celebrations.idle();
     if (mounted) await showSaveReminderSheet(context);
   }
 

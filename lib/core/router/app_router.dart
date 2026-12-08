@@ -21,6 +21,8 @@ import '../../features/help/screens/help_screen.dart';
 import '../../features/home/screens/all_categories_screen.dart';
 import '../../features/home/screens/home_screen.dart';
 import '../../features/leaderboard/screens/leaderboard_screen.dart';
+import '../../features/league/screens/league_game_screen.dart';
+import '../../features/league/screens/league_screen.dart';
 import '../../features/onboarding/screens/ivoire_quiz_splash_screen.dart';
 import '../../features/onboarding/screens/onboarding_screen.dart';
 import '../../features/profile/screens/profile_screen.dart';
@@ -30,6 +32,7 @@ import '../../features/quiz/screens/quiz_screen.dart';
 import '../../features/result/screens/result_screen.dart';
 import '../../features/offline/offline_coordinator.dart';
 import '../config/api_config.dart';
+import '../config/app_features.dart';
 import '../notifications/push_notifications.dart';
 import '../links/auth_app_links.dart';
 import '../theme/app_theme.dart';
@@ -42,12 +45,25 @@ bool isGuestOnlyBlocked(String location) => location.startsWith('/challenge/');
 
 const String _saveForFriendsLocation = '/save-account?reason=friends';
 
+/// Campagne ou Ligue masquée depuis l'admin : plus accessible (lien,
+/// notification, « Rejouer »). Une partie de Campagne commencée peut se
+/// terminer.
+String? campaignRedirect(String path) {
+  if (!AppFeatures.campaignEnabled.value && path == '/campaign') return '/home';
+  if (!AppFeatures.leagueEnabled.value && path.startsWith('/league')) {
+    return '/home';
+  }
+  return null;
+}
+
 /// Redirection du routeur : un invité qui ouvre un Défi arrive sur l'écran
 /// de sauvegarde.
-String? guestRedirect(String path) =>
-    GuestAccount.isGuest.value && isGuestOnlyBlocked(path)
-        ? _saveForFriendsLocation
-        : null;
+String? guestRedirect(String path) {
+  if (!GuestAccount.isGuest.value) return null;
+  // La Ligue demande un compte sauvegardé.
+  if (path.startsWith('/league')) return '/save-account?reason=league';
+  return isGuestOnlyBlocked(path) ? _saveForFriendsLocation : null;
+}
 
 /// Ouvre l'écran de sauvegarde (refus `403 guest_account` du serveur).
 void openSaveAccountForFriends() {
@@ -63,7 +79,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
     navigatorKey: appNavigatorKey,
     initialLocation: '/splash',
     redirect: (BuildContext context, GoRouterState state) =>
-        guestRedirect(state.uri.path),
+        campaignRedirect(state.uri.path) ?? guestRedirect(state.uri.path),
     routes: <RouteBase>[
       GoRoute(
         path: '/welcome',
@@ -259,6 +275,16 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
             campaignQuestions: questions,
           );
         },
+      ),
+      GoRoute(
+        path: '/league',
+        builder: (BuildContext context, GoRouterState state) =>
+            const LeagueScreen(),
+      ),
+      GoRoute(
+        path: '/league/play',
+        builder: (BuildContext context, GoRouterState state) =>
+            const LeagueGameScreen(),
       ),
       GoRoute(
         path: '/challenge/:code',

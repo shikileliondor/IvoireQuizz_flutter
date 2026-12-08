@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../core/celebrations/celebrations.dart';
 import '../../../core/config/api_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/screens/save_account_screen.dart';
@@ -33,7 +34,10 @@ class ResultScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GuestSaveReminderTrigger(
         campaignWon: resultData['campaign_passed'] == true,
-        child: Builder(builder: _buildPage),
+        child: ResultCelebrationsTrigger(
+          resultData: resultData,
+          child: Builder(builder: _buildPage),
+        ),
       );
 
   Widget _buildPage(BuildContext context) {

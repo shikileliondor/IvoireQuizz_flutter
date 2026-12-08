@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/audio/app_audio_controller.dart';
+import 'core/config/app_features.dart';
 import 'core/notifications/push_notifications.dart';
 import 'core/links/auth_app_links.dart';
 import 'core/router/app_router.dart';
@@ -29,8 +30,10 @@ Future<void> main() async {
   appReduceMotion.value = reduceMotion;
   await AppAudioController.instance.initialize();
   await GuestAccount.load();
+  await AppFeatures.load();
   runApp(const ProviderScope(child: IvoireQuizApp()));
   unawaited(OfflineCoordinator.instance.start());
+  unawaited(AppFeatures.refresh());
   // Après l'affichage : n'allonge pas le démarrage et la demande
   // d'autorisation de notifications apparaît par-dessus l'app.
   unawaited(PushNotifications.init());
