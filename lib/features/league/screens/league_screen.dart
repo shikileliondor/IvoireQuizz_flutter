@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../collection/data/collection_api.dart';
+import '../../collection/widgets/collection_card_art.dart';
 import '../data/league_api.dart';
 import '../widgets/league_widgets.dart';
 
@@ -163,6 +165,10 @@ class _LeagueBody extends StatelessWidget {
         _Hero(state: state),
         const SizedBox(height: 16),
         _GoalBanner(state: state),
+        if (state.collection?.nextCard != null) ...<Widget>[
+          const SizedBox(height: 12),
+          _NextCardTile(collection: state.collection!),
+        ],
         const SizedBox(height: 24),
         _DivisionLadder(current: state.division),
         const SizedBox(height: 28),
@@ -443,6 +449,123 @@ class _GoalBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Prochaine carte de la Collection à gagner ; ouvre l'album.
+class _NextCardTile extends StatelessWidget {
+  const _NextCardTile({required this.collection});
+
+  final LeagueCollection collection;
+
+  @override
+  Widget build(BuildContext context) {
+    final CollectionCard card = collection.nextCard!;
+    final CardProgress? progress = card.progress;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        key: const Key('league-next-card'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => context.push('/collection'),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.neutral),
+          ),
+          child: Row(
+            children: <Widget>[
+              CollectionCardArt(card: card, width: 48),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            'Prochaine carte',
+                            style: GoogleFonts.nunito(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textGray,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${collection.unlockedCount}/${collection.total} '
+                          'cartes',
+                          style: GoogleFonts.nunito(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.orange,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      card.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.nunito(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.textDark,
+                      ),
+                    ),
+                    if (card.howToUnlock.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        card.howToUnlock,
+                        style: GoogleFonts.nunito(
+                          fontSize: 13,
+                          height: 1.25,
+                          color: AppColors.textGray,
+                        ),
+                      ),
+                    ],
+                    if (progress != null) ...<Widget>[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: progress.ratio,
+                                minHeight: 6,
+                                backgroundColor: AppColors.neutral,
+                                color: rarityColor(card.rarity),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${progress.current}/${progress.target}',
+                            style: GoogleFonts.nunito(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textDark,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.textGray),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -31,6 +31,14 @@ void main() {
       'streak': <String, dynamic>{'current': 5, 'extended_today': true},
     });
     expect(items, hasLength(3));
+    expect(
+      celebrationsFromResult(<String, dynamic>{
+        'unlocked_badges': <Object>[
+          <String, dynamic>{'id': 'collector', 'name': 'Collectionneur'},
+        ],
+      }).single.icon,
+      Icons.collections_bookmark_rounded,
+    );
     expect(celebrationsFromResult(<String, dynamic>{}), isEmpty);
     expect(
       celebrationsFromResult(<String, dynamic>{

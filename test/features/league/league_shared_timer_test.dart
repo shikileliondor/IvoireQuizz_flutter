@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ivoire_quiz/features/collection/data/collection_api.dart';
+import 'package:ivoire_quiz/features/collection/widgets/new_card_announcement.dart';
 import 'package:ivoire_quiz/features/league/data/league_api.dart';
 import 'package:ivoire_quiz/features/league/data/league_shared_timer.dart';
 import 'package:ivoire_quiz/features/league/screens/league_game_screen.dart';
@@ -344,7 +346,11 @@ void main() {
     );
     queue
       ..add(LeagueQueuedAnswer(
-          index: 0, questionId: 1, optionId: 1, timeMs: 900, after: hint.future))
+          index: 0,
+          questionId: 1,
+          optionId: 1,
+          timeMs: 900,
+          after: hint.future))
       ..add(const LeagueQueuedAnswer(
           index: 1, questionId: 2, optionId: 1, timeMs: 900));
     await pumpEventQueue();
@@ -725,8 +731,8 @@ void main() {
       }
 
       final List<String> answers = server.callsTo(answersPath).toList();
-      expect(answers.map((call) => bodyOf(call)['question_id']),
-          <int>[2, 3, 1]);
+      expect(
+          answers.map((call) => bodyOf(call)['question_id']), <int>[2, 3, 1]);
       expect(answers.map(timeMsOf), <int>[500, 700, 1300]);
       expect(server.callsTo(finishPath), hasLength(1));
       await tester.pump(const Duration(seconds: 2));
@@ -832,6 +838,169 @@ void main() {
       await settle(tester);
       expect(server.callsTo(finishPath), hasLength(1));
       await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets(
+        'carte gagnée : « Nouvelle carte ! » une seule fois, puis dans le '
+        'résultat', (tester) async {
+      final Map<String, dynamic> card = <String, dynamic>{
+        'id': 4,
+        'slug': 'felix-houphouet-boigny',
+        'type': 'personality',
+        'name': 'Félix Houphouët-Boigny',
+        'rarity': 'epic',
+        'image_url': null,
+        'unlocked': true,
+        'unlocked_at': '2026-12-09T10:00:00Z',
+        'how_to_unlock': 'Termine ta 1re partie de Ligue.',
+        'progress': null,
+        'description': 'Premier président de la Côte d’Ivoire.',
+        'fun_fact': 'Il est né à Yamoussoukro.',
+      };
+      server = FakeLeagueServer(<String, Object? Function(RequestOptions)>{
+        '/v1/league/games': (_) => sharedGame(1),
+        '/v1/league/games/77/ready': readyAt10s,
+        answersPath: (_) => verdict(correct: true, remainingMs: 14000),
+        finishPath: (_) => <String, dynamic>{
+              ...finished,
+              'unlocked_cards': <Object>[card],
+            },
+      });
+      await startShared(tester);
+      await tester.tap(find.byKey(const Key('league-option-11')));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(find.byKey(const Key('new-card-dialog')), findsOneWidget);
+      expect(find.text('Félix Houphouët-Boigny'), findsWidgets);
+      expect(find.text('Il est né à Yamoussoukro.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('new-card-continue')));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.byKey(const Key('new-card-dialog')), findsNothing);
+      expect(find.byKey(const Key('league-new-card-4')), findsOneWidget);
+
+      // Même carte renvoyée par un second /finish : déjà annoncée.
+      expect(
+        await takeUnannouncedCards(<CollectionCard>[
+          CollectionCard.fromJson(card),
+        ]),
+        isEmpty,
+      );
+    });
+
+    testWidgets(
+        'collection v2 : objectif au 3-2-1, progression puis « Carte gagnée ! », '
+        'récap et album complet', (tester) async {
+      Map<String, dynamic> step(int current, {bool completed = false}) =>
+          <String, dynamic>{
+            'id': 2,
+            'name': 'Cheick Cissé',
+            'rarity': 'epic',
+            'image_url': null,
+            'current': current,
+            'target': 10,
+            'completed': completed,
+          };
+      int answers = 0;
+      server = FakeLeagueServer(<String, Object? Function(RequestOptions)>{
+        '/v1/league/games': (_) => <String, dynamic>{
+              ...sharedGame(3),
+              'next_card': <String, dynamic>{
+                'id': 2,
+                'slug': 'cheick-cisse',
+                'type': 'personality',
+                'name': 'Cheick Cissé',
+                'rarity': 'epic',
+                'image_url': null,
+                'unlocked': false,
+                'unlocked_at': null,
+                'how_to_unlock': 'Réponds juste à 10 questions Sport.',
+                'progress': <String, dynamic>{'current': 6, 'target': 10},
+              },
+            },
+        '/v1/league/games/77/ready': readyAt10s,
+        answersPath: (_) {
+          answers++;
+          return <String, dynamic>{
+            ...verdict(correct: true, remainingMs: 14000),
+            if (answers == 1) 'card': step(7),
+            if (answers == 2) 'card': step(10, completed: true),
+          };
+        },
+        finishPath: (_) => <String, dynamic>{
+              ...finished,
+              'rank_after': 4,
+              'recap': <Object?>[
+                <String, dynamic>{
+                  ...(finished['recap'] as List<Object?>)[0]!
+                      as Map<String, dynamic>,
+                  'card': step(7),
+                },
+                <String, dynamic>{
+                  ...(finished['recap'] as List<Object?>)[1]!
+                      as Map<String, dynamic>,
+                  'card': step(10, completed: true),
+                },
+                (finished['recap'] as List<Object?>)[2],
+              ],
+              'completed_albums': <Object>[
+                <String, dynamic>{
+                  'type': 'personality',
+                  'name': 'Grandes figures',
+                  'reward_coins': 200,
+                },
+              ],
+            },
+      });
+      await pumpGame(tester);
+      expect(find.byKey(const Key('league-objective')), findsOneWidget);
+      expect(find.text('Objectif : Cheick Cissé 6/10'), findsOneWidget);
+      for (int i = 0; i < 3; i++) {
+        await wait(tester, 1000);
+      }
+      await tester.pump();
+      await settle(tester);
+      expect(find.byKey(const Key('league-objective')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('league-option-11')));
+      await settle(tester);
+      expect(find.byKey(const Key('league-card-progress')), findsOneWidget);
+      expect(find.text('Cheick Cissé 7/10'), findsOneWidget);
+      // La puce s'efface d'elle-même.
+      await wait(tester, 2100);
+      expect(find.byKey(const Key('league-card-progress')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('league-option-21')));
+      await settle(tester);
+      expect(find.byKey(const Key('league-card-won')), findsOneWidget);
+      expect(find.text('Carte gagnée ! Cheick Cissé'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('league-option-31')));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(server.callsTo(finishPath), hasLength(1));
+      expect(find.text('Album complet !'), findsOneWidget);
+      expect(find.text('Grandes figures\n+200 pièces'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('celebration-continue')));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.text('Album complet !'), findsNothing);
+      expect(find.byKey(const Key('league-recap-card-0'), skipOffstage: false),
+          findsOneWidget);
+      expect(
+          find.text('Cheick Cissé 7/10', skipOffstage: false), findsOneWidget);
+      expect(find.text('Carte gagnée : Cheick Cissé', skipOffstage: false),
+          findsOneWidget);
+      expect(find.byKey(const Key('league-recap-card-2'), skipOffstage: false),
+          findsNothing);
+      // La partie a changé le solde : accueil et profil se rechargent.
+      expect(leagueVersion.value, greaterThan(0));
     });
 
     testWidgets(

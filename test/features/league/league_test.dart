@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ivoire_quiz/core/celebrations/celebrations.dart';
 import 'package:ivoire_quiz/core/config/app_features.dart';
 import 'package:ivoire_quiz/core/router/app_router.dart';
 import 'package:ivoire_quiz/features/account/guest_account.dart';
+import 'package:ivoire_quiz/features/collection/data/collection_api.dart';
 import 'package:ivoire_quiz/features/league/data/league_api.dart';
 import 'package:ivoire_quiz/features/league/screens/league_game_screen.dart';
 import 'package:ivoire_quiz/features/league/screens/league_screen.dart';
@@ -278,5 +280,121 @@ void main() {
     // Laisse finir les apparitions animées des lignes.
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
+  });
+  Map<String, dynamic> card(String name, {bool unlocked = false}) =>
+      <String, dynamic>{
+        'id': name.length,
+        'slug': name.toLowerCase(),
+        'type': 'personality',
+        'name': name,
+        'rarity': 'rare',
+        'image_url': null,
+        'unlocked': unlocked,
+        'unlocked_at': null,
+        'how_to_unlock': '10 bonnes réponses en Musique',
+        'progress':
+            unlocked ? null : <String, dynamic>{'current': 6, 'target': 10},
+        'description': unlocked ? 'Star du reggae ivoirien.' : null,
+        'fun_fact': unlocked ? 'Il a chanté à Jérusalem.' : null,
+      };
+
+  test('collection : prochaine carte et cartes de fin de saison', () {
+    final LeagueState state = LeagueState.fromJson(<String, dynamic>{
+      ...stateJson(myRank: 3),
+      'collection': <String, dynamic>{
+        'unlocked_count': 1,
+        'total': 10,
+        'next_card': card('Alpha Blondy'),
+      },
+      'last_season_result': <String, dynamic>{
+        'season_id': 11,
+        'outcome': 'promoted',
+        'to_division': <String, dynamic>{
+          'key': 'gold',
+          'name': 'Or',
+          'level': 3
+        },
+        'rank': 1,
+        'unlocked_cards': <Object>[card('Pont HKB', unlocked: true)],
+        'completed_albums': <Object>[
+          <String, dynamic>{
+            'type': 'monument',
+            'name': 'Monuments',
+            'reward_coins': 500,
+          },
+          <String, dynamic>{
+            'type': 'tradition',
+            'name': 'Traditions et saveurs',
+            'reward_coins': 0,
+          },
+        ],
+      },
+    });
+    expect(state.collection!.unlockedCount, 1);
+    expect(state.collection!.nextCard!.progress!.current, 6);
+    final List<CollectionCard> won = state.lastSeasonResult!.unlockedCards;
+    expect(won.single.name, 'Pont HKB');
+    expect(
+      state.lastSeasonResult!.completedAlbums.map((a) => a.announcement),
+      <String>[
+        'Album complet : Monuments ! +500 pièces',
+        'Album complet : Traditions et saveurs !',
+      ],
+    );
+
+    final Celebration one = leagueCardsCelebration(won)!;
+    expect(one.title, 'Nouvelle carte : Pont HKB');
+    expect(one.message, contains('Le savais-tu ? Il a chanté à Jérusalem.'));
+    expect(
+      leagueCardsCelebration(CollectionCard.listFrom(<Object>[
+        card('A', unlocked: true),
+        card('B', unlocked: true),
+      ]))!
+          .title,
+      '2 nouvelles cartes !',
+    );
+    expect(leagueCardsCelebration(const <CollectionCard>[]), isNull);
+    // Ancien serveur : pas de collection, pas de cartes.
+    final LeagueState old = LeagueState.fromJson(stateJson(myRank: 3));
+    expect(old.collection, isNull);
+  });
+
+  testWidgets('page Ligue : ligne « Prochaine carte », masquée sans carte',
+      (tester) async {
+    tester.view.physicalSize = const Size(360 * 3, 760 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    Future<void> open(Object? nextCard) async {
+      await tester.pumpWidget(MaterialApp(
+        home: LeagueScreen(
+          key: UniqueKey(),
+          api: fakeLeague(<String, Object>{
+            '/v1/league': <String, dynamic>{
+              ...stateJson(myRank: 12),
+              'collection': <String, dynamic>{
+                'unlocked_count': 1,
+                'total': 10,
+                'next_card': nextCard,
+              },
+            },
+          }),
+        ),
+      ));
+      for (int i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await open(card('Alpha Blondy'));
+    expect(find.text('Prochaine carte'), findsOneWidget);
+    expect(find.text('Alpha Blondy'), findsOneWidget);
+    expect(find.text('10 bonnes réponses en Musique'), findsOneWidget);
+    expect(find.text('1/10 cartes'), findsOneWidget);
+    expect(find.text('6/10'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await open(null);
+    expect(find.byKey(const Key('league-next-card')), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
   });
 }

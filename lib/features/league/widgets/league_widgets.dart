@@ -6,6 +6,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/celebrations/celebrations.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../account/guest_account.dart';
+import '../../collection/data/collection_api.dart';
+import '../../collection/widgets/collection_card_art.dart';
+import '../../collection/widgets/new_card_announcement.dart'
+    show takeUnannouncedCards;
 import '../data/league_api.dart';
 
 /// Couleur de la médaille d'une division (1 = Bronze … 4 = Diamant).
@@ -39,6 +43,38 @@ class LeagueMedal extends StatelessWidget {
       );
 }
 
+/// Cartes gagnées à la fin de la saison : une fenêtre (la 1re carte en
+/// détail, les autres nommées).
+Celebration? leagueCardsCelebration(List<CollectionCard> cards) {
+  if (cards.isEmpty) return null;
+  final CollectionCard first = cards.first;
+  if (cards.length > 1) {
+    return Celebration(
+      title: '${cards.length} nouvelles cartes !',
+      message: '${cards.map((c) => c.name).join(' · ')}\n\n'
+          'Retrouve-les dans ta collection.',
+      color: rarityColor(first.rarity),
+      size: CelebrationSize.big,
+      priority: 95,
+      button: 'Super !',
+      badge: CollectionCardArt(card: first, width: 96),
+    );
+  }
+  final String story = <String?>[
+    first.description,
+    if (first.funFact != null) 'Le savais-tu ? ${first.funFact}',
+  ].whereType<String>().join('\n\n');
+  return Celebration(
+    title: 'Nouvelle carte : ${first.name}',
+    message: story.isEmpty ? 'Retrouve-la dans ta collection.' : story,
+    color: rarityColor(first.rarity),
+    size: CelebrationSize.big,
+    priority: 95,
+    button: 'Super !',
+    badge: CollectionCardArt(card: first, width: 96),
+  );
+}
+
 const String _seenSeasonKey = 'league_season_result_seen';
 
 /// Résultat de la saison passée, affiché une seule fois.
@@ -68,11 +104,17 @@ Future<void> showSeasonResultOnce(
         'Tu as fini ${leagueRank(result.rank)} de ton groupe.'
       ),
   };
+  final String albums =
+      result.completedAlbums.map((album) => album.announcement).join('\n');
   final bool promoted = result.outcome == LeagueOutcome.promoted;
+  // Une carte déjà annoncée en fin de partie ne revient pas.
+  final List<CollectionCard> newCards =
+      await takeUnannouncedCards(result.unlockedCards);
+  if (!context.mounted) return;
   await Celebrations.show(context, <Celebration>[
     Celebration(
       title: title,
-      message: message,
+      message: albums.isEmpty ? message : '$message\n\n$albums',
       color: leagueDivisionColor(result.toDivision.level),
       size: promoted ? CelebrationSize.big : CelebrationSize.small,
       priority: 100,
@@ -82,6 +124,7 @@ Future<void> showSeasonResultOnce(
         size: promoted ? 96 : 64,
       ),
     ),
+    if (leagueCardsCelebration(newCards) case final Celebration c) c,
   ]);
 }
 

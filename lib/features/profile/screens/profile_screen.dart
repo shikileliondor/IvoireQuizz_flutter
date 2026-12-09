@@ -10,6 +10,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/config/api_config.dart';
+import '../../../core/config/app_features.dart';
+import '../../collection/data/collection_api.dart';
+import '../../league/data/league_api.dart' show leagueVersion;
 import '../../account/guest_account.dart';
 import '../../account/sign_out.dart';
 import '../../offline/offline_coordinator.dart';
@@ -38,6 +41,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   List<Map<String, dynamic>> _leagueGames = [];
   List<Map<String, dynamic>> _badges = [];
   List<Map<String, dynamic>> _objectives = [];
+  CollectionAlbum? _collection;
   bool _isLoading = true;
   bool _isLoggingOut = false;
   bool _isResendingVerification = false;
@@ -51,6 +55,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         .addListener(_onServerDataChanged);
     // Compte sauvegardé : le solde contient le cadeau, on recharge.
     GuestAccount.isGuest.addListener(_onServerDataChanged);
+    // Une partie de Ligue peut faire gagner une carte.
+    leagueVersion.addListener(_onServerDataChanged);
     _loadData();
   }
 
@@ -59,6 +65,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     OfflineCoordinator.instance.serverDataVersion
         .removeListener(_onServerDataChanged);
     GuestAccount.isGuest.removeListener(_onServerDataChanged);
+    leagueVersion.removeListener(_onServerDataChanged);
     _loadDataFuture = null;
     super.dispose();
   }
@@ -127,6 +134,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _loadRecentSessions(dio);
       _loadLeagueGames(dio);
       _loadAchievements(dio);
+      _loadCollection(dio);
     } on DioException catch (e) {
       debugPrint('ERREUR PROFIL: $e');
       if (e.response?.statusCode == 401) {
@@ -175,6 +183,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         dio, '$leagueGamesPath?per_page=$leagueGamesPerPage');
     if (!mounted || data is! Map) return;
     setState(() => _leagueGames = parseLeagueGames(data));
+  }
+
+  /// Cartes gagnées en Ligue ; sans réponse (API pas encore déployée),
+  /// la ligne garde un texte d'invitation.
+  Future<void> _loadCollection(Dio dio) async {
+    final data = await _getOptionalProfileData(dio, '/v1/collection');
+    if (!mounted || data is! Map) return;
+    setState(() => _collection = CollectionAlbum.fromJson(data));
   }
 
   List<Map<String, dynamic>> get _gameHistory =>
@@ -563,6 +579,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
             subtitle: _historySubtitle(_gameHistory.length),
             onTap: () => context.push('/history', extra: _gameHistory),
           ),
+          if (_collection != null || AppFeatures.leagueEnabled.value)
+            ProfileMenuTile(
+              key: const Key('profile-collection'),
+              icon: Icons.style_rounded,
+              title: 'Ma collection',
+              subtitle: _collection == null
+                  ? 'Gagne des cartes en Ligue'
+                  : '${_collection!.unlockedCount}/${_collection!.total} '
+                      'cartes',
+              onTap: () => context.push('/collection'),
+            ),
           ProfileMenuTile(
             icon: Icons.emoji_events_outlined,
             title: 'Badges et objectifs',
@@ -674,6 +701,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// Icône d'un badge débloqué : le serveur peut nommer une icône Material,
+  /// les badges inconnus gardent la coupe.
+  static IconData _badgeIcon(Map<String, dynamic> badge) {
+    if (badge['id'] == 'collector' || badge['icon'] == 'collections_bookmark') {
+      return Icons.collections_bookmark_rounded;
+    }
+    return Icons.emoji_events;
+  }
+
   Widget _buildAchievements() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (_badges.isEmpty)
@@ -687,7 +723,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               final progress = (badge['progress'] ?? 0).toString();
               final target = (badge['target'] ?? 1).toString();
               return Chip(
-                avatar: Icon(unlocked ? Icons.emoji_events : Icons.lock_outline,
+                avatar: Icon(unlocked ? _badgeIcon(badge) : Icons.lock_outline,
                     size: 18, color: unlocked ? _orange : _textGray),
                 label: Text('${badge['name'] ?? 'Badge'} $progress/$target'),
                 backgroundColor: unlocked ? const Color(0xFFFFF3E8) : _cardBg,

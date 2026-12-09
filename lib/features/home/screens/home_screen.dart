@@ -17,6 +17,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/user/player_name.dart';
 import '../../account/guest_account.dart';
 import '../../auth/welcome_gift.dart';
+import '../../league/data/league_api.dart' show leagueVersion;
 import '../../league/widgets/league_widgets.dart';
 import '../../offline/offline_coordinator.dart';
 import '../../quiz/screens/quiz_screen.dart' show activeQuizDraftNotifier;
@@ -53,6 +54,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         .addListener(_onServerDataChanged);
     // Compte invité sauvegardé : le solde contient le cadeau, on recharge.
     GuestAccount.isGuest.addListener(_onServerDataChanged);
+    // Partie de Ligue finie : aides payées, album complet, le solde a bougé.
+    leagueVersion.addListener(_onServerDataChanged);
     AppFeatures.campaignEnabled.addListener(_onFeaturesChanged);
     AppFeatures.leagueEnabled.addListener(_onFeaturesChanged);
     _welcomeGift = WelcomeGift.take();
@@ -74,6 +77,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     OfflineCoordinator.instance.serverDataVersion
         .removeListener(_onServerDataChanged);
     GuestAccount.isGuest.removeListener(_onServerDataChanged);
+    leagueVersion.removeListener(_onServerDataChanged);
     AppFeatures.campaignEnabled.removeListener(_onFeaturesChanged);
     AppFeatures.leagueEnabled.removeListener(_onFeaturesChanged);
     _loadDataFuture = null;

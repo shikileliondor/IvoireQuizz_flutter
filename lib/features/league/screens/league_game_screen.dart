@@ -7,6 +7,10 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/celebrations/celebrations.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../collection/data/collection_api.dart';
+import '../../collection/screens/collection_screen.dart';
+import '../../collection/widgets/collection_card_art.dart';
+import '../../collection/widgets/new_card_announcement.dart';
 import '../data/league_api.dart';
 import '../data/league_shared_timer.dart';
 
@@ -84,6 +88,11 @@ class _LeagueGameScreenState extends State<LeagueGameScreen> {
   bool _timeOver = false;
   int _flashSeconds = 0;
   int _flashUntil = 0;
+
+  /// Carte visée après une bonne réponse : « Cheick Cissé 7/10 », ou
+  /// « Carte gagnée ! » quand l'objectif est atteint.
+  CardProgressUpdate? _cardFlash;
+  int _cardFlashUntil = 0;
 
   LeagueGame? _game;
   LeagueGameResult? _result;
@@ -374,6 +383,7 @@ class _LeagueGameScreenState extends State<LeagueGameScreen> {
       _verdicts[answer.index] = result?.isCorrect;
       if (result == null) return;
       _points += result.pointsEarned;
+      _showCardProgress(result.card);
       final int? remaining = result.remainingMs;
       if (remaining != null) _shared!.sync(remaining, sentAt: sentAt);
       if (result.secondsAdded > 0) {
@@ -387,6 +397,13 @@ class _LeagueGameScreenState extends State<LeagueGameScreen> {
       }
     });
     if (_locked) _checkSharedEnd();
+  }
+
+  /// À appeler dans un `setState`.
+  void _showCardProgress(CardProgressUpdate? card) {
+    if (card == null) return;
+    _cardFlash = card;
+    _cardFlashUntil = _now() + (card.completed ? 2500 : 2000);
   }
 
   /// Saisie arrêtée : on attend les verdicts en attente, puis /finish. Si
@@ -442,6 +459,7 @@ class _LeagueGameScreenState extends State<LeagueGameScreen> {
       setState(() {
         _correct = result.correctOptionId;
         _points += result.pointsEarned;
+        _showCardProgress(result.card);
       });
     } catch (_) {
       // Réponse non enregistrée : elle comptera comme fausse.
@@ -473,8 +491,22 @@ class _LeagueGameScreenState extends State<LeagueGameScreen> {
     }
   }
 
-  /// Petite félicitation : première place, ou entrée dans la zone de montée.
+  /// Nouvelle carte de collection d'abord, puis petite félicitation :
+  /// première place, ou entrée dans la zone de montée.
   Future<void> _celebrate(LeagueGameResult result) async {
+    final bool openCollection =
+        await announceNewCards(context, result.unlockedCards);
+    if (!mounted) return;
+    await announceCompletedAlbums(
+      context,
+      gameId: _game!.gameId,
+      albums: result.completedAlbums,
+    );
+    if (!mounted) return;
+    if (openCollection) {
+      unawaited(context.push('/collection'));
+      return;
+    }
     final int? before = result.rankBefore;
     final int? after = result.rankAfter;
     if (after == null || (before != null && after >= before)) return;
@@ -623,7 +655,80 @@ class _LeagueGameScreenState extends State<LeagueGameScreen> {
           textAlign: TextAlign.center,
           style: GoogleFonts.nunito(color: AppColors.textGray),
         ),
+        if (game.nextCard != null) ...<Widget>[
+          const SizedBox(height: 24),
+          _objective(game.nextCard!),
+        ],
       ]);
+
+  /// « Objectif : Cheick Cissé 6/10 » pendant le 3-2-1.
+  Widget _objective(CollectionCard card) {
+    final CardProgress? progress = card.progress;
+    return Container(
+      key: const Key('league-objective'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: rarityColor(card.rarity).withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          CollectionCardArt(card: card, width: 36),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              'Objectif : ${card.name}'
+              '${progress == null ? '' : ' ${progress.current}/${progress.target}'}',
+              style: GoogleFonts.nunito(
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                color: AppColors.textDark,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Puce de la carte visée, à la place de « Choisis la bonne réponse » :
+  /// même hauteur, les réponses ne bougent pas.
+  Widget _cardChip(CardProgressUpdate card) {
+    final Color color =
+        card.completed ? const Color(0xFFB45309) : rarityColor(card.rarity);
+    return Container(
+      key: Key(card.completed ? 'league-card-won' : 'league-card-progress'),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: card.completed ? AppColors.gold : color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            card.completed ? Icons.auto_awesome_rounded : Icons.style_rounded,
+            size: 15,
+            color: color,
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              card.completed ? 'Carte gagnée ! ${card.name}' : card.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.nunito(
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+                color: card.completed ? AppColors.textDark : color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// Une pastille par question : ✓/✗ dès que le verdict arrive.
   Widget _sharedProgress(LeagueGame game) => Row(
@@ -765,13 +870,18 @@ class _LeagueGameScreenState extends State<LeagueGameScreen> {
         Row(
           children: <Widget>[
             Expanded(
-              child: Text(
-                'Choisis la bonne réponse',
-                style: GoogleFonts.nunito(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textGray,
-                ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _cardFlash != null && _now() < _cardFlashUntil
+                    ? _cardChip(_cardFlash!)
+                    : Text(
+                        'Choisis la bonne réponse',
+                        style: GoogleFonts.nunito(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textGray,
+                        ),
+                      ),
               ),
             ),
             AnimatedOpacity(
@@ -1202,6 +1312,11 @@ class _LeagueGameScreenState extends State<LeagueGameScreen> {
           textAlign: TextAlign.center,
           style: GoogleFonts.nunito(color: AppColors.textGray),
         ),
+        if (result.unlockedCards.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 20),
+          for (final CollectionCard card in result.unlockedCards)
+            _newCardTile(card),
+        ],
         const SizedBox(height: 28),
         ..._resultActions(),
         if (result.recap.isNotEmpty) ...<Widget>[
@@ -1222,6 +1337,58 @@ class _LeagueGameScreenState extends State<LeagueGameScreen> {
       ],
     );
   }
+
+  /// Carte gagnée pendant la partie : sa fiche s'ouvre au tap.
+  Widget _newCardTile(CollectionCard card) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Material(
+          color: rarityColor(card.rarity).withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            key: Key('league-new-card-${card.id}'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => showCollectionCardSheet(context, card),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: <Widget>[
+                  CollectionCardArt(card: card, width: 42),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'Nouvelle carte !',
+                          style: GoogleFonts.nunito(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            color: rarityColor(card.rarity),
+                          ),
+                        ),
+                        Text(
+                          card.name,
+                          style: GoogleFonts.nunito(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.textDark,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        RarityChip(rarity: card.rarity, small: true),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.textGray,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 
   /// Une question du récapitulatif : ta réponse, et la bonne si tu t'es
   /// trompé.
@@ -1266,6 +1433,34 @@ class _LeagueGameScreenState extends State<LeagueGameScreen> {
                 if (item.hintUsed) ...<Widget>[
                   const SizedBox(height: 4),
                   _hintBadge(index),
+                ],
+                if (item.card != null) ...<Widget>[
+                  const SizedBox(height: 4),
+                  Row(
+                    key: Key('league-recap-card-$index'),
+                    children: <Widget>[
+                      Icon(
+                        item.card!.completed
+                            ? Icons.auto_awesome_rounded
+                            : Icons.style_rounded,
+                        size: 14,
+                        color: rarityColor(item.card!.rarity),
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          item.card!.completed
+                              ? 'Carte gagnée : ${item.card!.name}'
+                              : item.card!.label,
+                          style: GoogleFonts.nunito(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: rarityColor(item.card!.rarity),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
                 const SizedBox(height: 4),
                 Text(

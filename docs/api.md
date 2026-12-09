@@ -289,6 +289,53 @@ inférieur au prix). Ancien chrono : aucune aide.
   `insufficient_coins` (422) → « Pas assez de pièces… » ; `time_over` ou
   `game_finished` → chrono local mis à 0, fin de partie comme d'habitude.
 
+## Collection : cartes gagnées en Ligue
+
+Code : [`lib/features/collection/`](../lib/features/collection/). Aucun point au
+classement. Format d'une carte, le même partout (`CollectionCard`) :
+`{id, slug, type, name, rarity: common|rare|epic|legendary, image_url|null,
+unlocked, unlocked_at|null, how_to_unlock, progress: {current, target}|null,
+description|null, fun_fact|null}`. `description` et `fun_fact` n'arrivent
+qu'une fois la carte gagnée. `type` est un texte libre (`personality`,
+`monument`, `tradition` aujourd'hui) : un type inconnu de l'app s'affiche
+quand même, avec un libellé et un visuel génériques.
+
+- `GET /v1/collection` → `{intro, unlocked_count, total, next_card|null,
+  cards[], albums[]}` : album (route `/collection`). `albums[]` =
+  `{type, name, unlocked_count, total, completed, reward_coins}`, une ligne
+  de progression par album (« Complet · +200 pièces » une fois fini, sans
+  pièces si `reward_coins` vaut 0) et un filtre par album. Sans `albums[]`,
+  les filtres viennent des types des cartes. Les cartes verrouillées montrent
+  une silhouette, la rareté, `how_to_unlock` et la progression. Un tap ouvre
+  la fiche, avec l'histoire et « Le savais-tu ? » si la carte est gagnée.
+  Tant que `image_url` est `null`, l'app dessine un visuel par type et par
+  rareté.
+- Profil › « Ma collection » : `unlocked_count/total` lus dans le même appel.
+  Ligne masquée si la Ligue est désactivée et que l'appel échoue. Badge
+  `collector` (ou `icon: collections_bookmark`) : icône d'album.
+- `POST /v1/league/games` → `next_card|null` (format carte, avec `progress`) :
+  « Objectif : Cheick Cissé 6/10 » pendant le 3-2-1.
+- `POST /v1/league/games/{game}/answers` → `card|null` =
+  `{id, name, rarity, image_url|null, current, target, completed}`, compté au
+  moment de la réponse : puce « Cheick Cissé 7/10 » 2 s à la place de
+  « Choisis la bonne réponse », dorée « Carte gagnée ! » si `completed`. La
+  carte elle-même n'est donnée qu'au `/finish`.
+- `recap[].card` (même format) : ligne sous la question dans le récap.
+- `POST /v1/league/games/{game}/finish` :
+  - `unlocked_cards[]` : plein écran « Nouvelle carte ! », puis une ligne par
+    carte dans le résultat. Une carte n'est annoncée qu'une fois par
+    téléphone (clé `collection_announced_cards`, id + `unlocked_at`), même si
+    un second `/finish` la renvoie.
+  - `completed_albums[]` = `{type, name, reward_coins}` : « Album complet ! »
+    avec « +N pièces » (rien si 0), une fois par partie et par album (clé
+    `collection_announced_albums`). Les pièces sont déjà créditées ; la fin
+    de partie incrémente `leagueVersion`, ce qui recharge le solde de
+    l'accueil et du profil.
+- `GET /v1/league` → `data.collection` (`unlocked_count`, `total`,
+  `next_card`) : ligne « Prochaine carte » de la page Ligue.
+- Push `league_season_result` avec `card_ids` : le tap ouvre la page Ligue
+  (`/home/league`), qui annonce les cartes de fin de saison.
+
 ## Défis
 
 ### `POST /challenges`

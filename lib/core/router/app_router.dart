@@ -16,6 +16,7 @@ import '../../features/auth/screens/save_account_screen.dart';
 import '../../features/auth/screens/welcome_screen.dart';
 import '../../features/auth/screens/verify_email_screen.dart';
 import '../../features/campaign/screens/campaign_map_screen.dart';
+import '../../features/collection/screens/collection_screen.dart';
 import '../../features/friends/screens/friends_screen.dart';
 import '../../features/help/screens/help_screen.dart';
 import '../../features/home/screens/all_categories_screen.dart';
@@ -251,6 +252,12 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
         path: '/account/delete',
         builder: (BuildContext context, GoRouterState state) =>
             const DeleteAccountScreen(),
+      ),
+      // Album des cartes gagnées en Ligue.
+      GoRoute(
+        path: '/collection',
+        builder: (BuildContext context, GoRouterState state) =>
+            const CollectionScreen(),
       ),
       GoRoute(
         path: '/campaign',

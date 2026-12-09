@@ -4,6 +4,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/config/api_config.dart';
 import '../../auth/data/guest_auth_service.dart' show DioFactory;
+import '../../collection/data/collection_api.dart'
+    show CardProgressUpdate, CollectionCard, CompletedAlbum;
 import '../../quiz/models/quiz_runtime.dart' show QuizHelperConfig;
 
 Dio _defaultDio({String? authToken}) =>
@@ -105,12 +107,40 @@ class LeagueGroup {
 
 enum LeagueOutcome { promoted, stayed, relegated }
 
+/// `data.collection` de `GET /v1/league`.
+class LeagueCollection {
+  const LeagueCollection({
+    required this.unlockedCount,
+    required this.total,
+    this.nextCard,
+  });
+
+  factory LeagueCollection.fromJson(Object? json) {
+    final Map<String, dynamic> map = _map(json);
+    return LeagueCollection(
+      unlockedCount: _int(map['unlocked_count']),
+      total: _int(map['total']),
+      nextCard: map['next_card'] is Map
+          ? CollectionCard.fromJson(map['next_card'])
+          : null,
+    );
+  }
+
+  final int unlockedCount;
+  final int total;
+
+  /// `null` quand toutes les cartes sont gagnées.
+  final CollectionCard? nextCard;
+}
+
 class LeagueSeasonResult {
   const LeagueSeasonResult({
     required this.seasonId,
     required this.outcome,
     required this.toDivision,
     required this.rank,
+    this.unlockedCards = const <CollectionCard>[],
+    this.completedAlbums = const <CompletedAlbum>[],
   });
 
   factory LeagueSeasonResult.fromJson(Object? json) {
@@ -124,6 +154,8 @@ class LeagueSeasonResult {
       },
       toDivision: LeagueDivision.fromJson(map['to_division']),
       rank: _int(map['rank']),
+      unlockedCards: CollectionCard.listFrom(map['unlocked_cards']),
+      completedAlbums: CompletedAlbum.listFrom(map['completed_albums']),
     );
   }
 
@@ -131,6 +163,12 @@ class LeagueSeasonResult {
   final LeagueOutcome outcome;
   final LeagueDivision toDivision;
   final int rank;
+
+  /// Cartes gagnées à cette fin de saison (montée, 1re place).
+  final List<CollectionCard> unlockedCards;
+
+  /// Albums complétés par ces cartes (avec leur prime en pièces).
+  final List<CompletedAlbum> completedAlbums;
 }
 
 /// Réponse de `GET /v1/league`.
@@ -142,6 +180,7 @@ class LeagueState {
     this.myPoints,
     this.myRank,
     this.lastSeasonResult,
+    this.collection,
   });
 
   factory LeagueState.fromJson(Object? json) {
@@ -158,6 +197,9 @@ class LeagueState {
       lastSeasonResult: data['last_season_result'] is Map
           ? LeagueSeasonResult.fromJson(data['last_season_result'])
           : null,
+      collection: data['collection'] is Map
+          ? LeagueCollection.fromJson(data['collection'])
+          : null,
     );
   }
 
@@ -169,6 +211,9 @@ class LeagueState {
   final int? myPoints;
   final int? myRank;
   final LeagueSeasonResult? lastSeasonResult;
+
+  /// Cartes gagnées en Ligue ; `null` si le serveur ne l'envoie pas.
+  final LeagueCollection? collection;
 }
 
 class LeagueOption {
@@ -288,6 +333,7 @@ class LeagueGame {
     this.pointsPerSecond = 1,
     this.helpers = const LeagueHelpers(),
     this.coinsBalance,
+    this.nextCard,
   });
 
   factory LeagueGame.fromJson(Object? json) {
@@ -309,6 +355,9 @@ class LeagueGame {
       pointsPerSecond: _intOrNull(data['points_per_second']) ?? 1,
       helpers: LeagueHelpers.fromJson(data['helpers']),
       coinsBalance: _intOrNull(data['coins_balance']),
+      nextCard: data['next_card'] is Map
+          ? CollectionCard.fromJson(data['next_card'])
+          : null,
     );
   }
 
@@ -328,6 +377,9 @@ class LeagueGame {
 
   /// Solde de pièces, s'il est envoyé.
   final int? coinsBalance;
+
+  /// Carte visée, montrée pendant le 3-2-1 ; `null` si aucune.
+  final CollectionCard? nextCard;
 }
 
 class LeagueAnswerResult {
@@ -338,6 +390,7 @@ class LeagueAnswerResult {
     this.secondsAdded = 0,
     this.remainingMs,
     this.timeOver = false,
+    this.card,
   });
 
   factory LeagueAnswerResult.fromJson(Object? json) {
@@ -349,6 +402,7 @@ class LeagueAnswerResult {
       secondsAdded: _int(data['seconds_added']),
       remainingMs: _intOrNull(data['remaining_ms']),
       timeOver: data['time_over'] == true,
+      card: CardProgressUpdate.maybe(data['card']),
     );
   }
 
@@ -364,6 +418,9 @@ class LeagueAnswerResult {
 
   /// Mode partagé : chrono à 0, plus rien ne rapporte.
   final bool timeOver;
+
+  /// Carte visée après une bonne réponse ; `null` sinon.
+  final CardProgressUpdate? card;
 }
 
 /// Une question du récapitulatif de fin de partie.
@@ -378,6 +435,7 @@ class LeagueRecapItem {
     this.yourOption,
     this.correctOption,
     this.hintUsed = false,
+    this.card,
   });
 
   factory LeagueRecapItem.fromJson(Object? json) {
@@ -393,6 +451,7 @@ class LeagueRecapItem {
       yourOption: _option(map['your_option']),
       correctOption: _option(map['correct_option']),
       hintUsed: map['hint_used'] == true,
+      card: CardProgressUpdate.maybe(map['card']),
     );
   }
 
@@ -413,6 +472,9 @@ class LeagueRecapItem {
   final LeagueOption? yourOption;
   final LeagueOption? correctOption;
   final bool hintUsed;
+
+  /// Carte visée, comptée au moment de la réponse ; `null` sinon.
+  final CardProgressUpdate? card;
 }
 
 class LeagueGameResult {
@@ -428,6 +490,8 @@ class LeagueGameResult {
     this.timeBonusPoints = 0,
     this.remainingSeconds,
     this.recap = const <LeagueRecapItem>[],
+    this.unlockedCards = const <CollectionCard>[],
+    this.completedAlbums = const <CompletedAlbum>[],
   });
 
   factory LeagueGameResult.fromJson(Object? json) {
@@ -447,6 +511,8 @@ class LeagueGameResult {
       recap: recap is List
           ? recap.map(LeagueRecapItem.fromJson).toList()
           : const <LeagueRecapItem>[],
+      unlockedCards: CollectionCard.listFrom(data['unlocked_cards']),
+      completedAlbums: CompletedAlbum.listFrom(data['completed_albums']),
     );
   }
 
@@ -469,6 +535,12 @@ class LeagueGameResult {
 
   /// Une entrée par question, dans l'ordre.
   final List<LeagueRecapItem> recap;
+
+  /// Cartes de la Collection gagnées par cette partie.
+  final List<CollectionCard> unlockedCards;
+
+  /// Albums complétés par ces cartes ; pièces déjà créditées.
+  final List<CompletedAlbum> completedAlbums;
 }
 
 /// Appels du mode Ligue. Le serveur vérifie les réponses et les temps.

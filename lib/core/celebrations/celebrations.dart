@@ -147,7 +147,11 @@ List<Celebration> celebrationsFromResult(Map<String, dynamic> data) {
         title: 'Nouveau badge !',
         message: '${badge['name']}'
             '${badge['description'] == null ? '' : '\n${badge['description']}'}',
-        icon: Icons.workspace_premium_rounded,
+        // Badge « Collectionneur » : icône d'album.
+        icon: badge['id'] == 'collector' ||
+                badge['icon'] == 'collections_bookmark'
+            ? Icons.collections_bookmark_rounded
+            : Icons.workspace_premium_rounded,
         color: AppColors.coin,
         size: CelebrationSize.big,
         priority: 70,
@@ -197,6 +201,7 @@ class _SmallCelebration extends StatelessWidget {
     return Stack(
       children: <Widget>[
         AlertDialog(
+          scrollable: true,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           contentPadding: const EdgeInsets.fromLTRB(24, 28, 24, 8),
@@ -269,7 +274,7 @@ class _BigCelebration extends StatelessWidget {
             ),
           SafeArea(
             child: Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(32),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
