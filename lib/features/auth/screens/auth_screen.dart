@@ -14,6 +14,7 @@ import '../../../core/notifications/push_notifications.dart';
 import '../../../core/user/player_name.dart';
 import '../../account/account_session.dart';
 import '../../account/guest_account.dart';
+import '../data/guest_auth_service.dart';
 import '../google_id_token.dart' as google_id;
 import '../welcome_gift.dart';
 import '../widgets/legal_consent_text.dart';
@@ -85,19 +86,25 @@ class _AuthScreenState extends State<AuthScreen>
 
   static String? get _googleWebClientId => google_id.googleWebClientId;
 
-  /// Enregistre la session d'un compte sauvegardé. Un invité qui se connecte
-  /// à un autre compte perd sa progression locale (parties, caches).
+  /// Enregistre la session d'un compte sauvegardé, après une connexion
+  /// réussie. Un invité qui se connecte à un autre compte perd sa progression
+  /// locale (parties, caches), et son compte invité est fermé côté serveur.
   Future<void> _storeSession(
     dynamic token,
     AuthMethod method,
     dynamic responseData,
   ) async {
-    if (GuestAccount.isGuest.value) await AccountSession.clearLocalData();
+    String? guestToken;
+    if (GuestAccount.isGuest.value) {
+      guestToken = await _storage.read(key: 'auth_token');
+      await AccountSession.clearLocalData();
+    }
     await _storage.write(key: 'auth_token', value: token as String);
     await AccountSession.saveAuthMethod(method);
     final dynamic data = responseData is Map ? responseData['data'] : null;
     await GuestAccount.set(false);
     await GuestAccount.updateFromUser(data is Map ? data['user'] : null);
+    unawaited(GuestAuthService.closeAbandonedGuest(guestToken));
   }
 
   static const String _missingGoogleIdTokenMessage =

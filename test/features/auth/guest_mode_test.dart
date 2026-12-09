@@ -1,8 +1,9 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +12,7 @@ import 'package:ivoire_quiz/core/router/app_router.dart';
 import 'package:ivoire_quiz/features/account/guest_account.dart';
 import 'package:ivoire_quiz/features/auth/data/guest_auth_service.dart';
 import 'package:ivoire_quiz/features/auth/screens/save_account_screen.dart';
+import 'package:ivoire_quiz/features/auth/screens/welcome_screen.dart';
 import 'package:ivoire_quiz/features/auth/widgets/password_field.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -67,6 +69,61 @@ const FakeRoute meGuest = (
 Future<String?> readToken() =>
     const FlutterSecureStorage().read(key: 'auth_token');
 
+Future<String?> readRequestKey() =>
+    const FlutterSecureStorage().read(key: GuestAuthService.guestRequestKey);
+
+const FakeRoute guestCreated = (
+  201,
+  <String, dynamic>{
+    'success': true,
+    'data': <String, dynamic>{
+      'user': <String, dynamic>{
+        'id': 9,
+        'pseudo': 'Invite42',
+        'is_guest': true
+      },
+      'token': 'jeton-invite',
+      'token_type': 'Bearer',
+    },
+  },
+);
+
+/// Réponses successives de `POST /v1/auth/guest`, une par essai ; `null`
+/// simule un délai de réponse dépassé. Chaque requête envoyée est gardée.
+DioFactory guestApi(List<FakeRoute?> outcomes, List<RequestOptions> sent) =>
+    ({String? authToken}) {
+      final Dio dio = Dio(BaseOptions(baseUrl: 'https://test/api'));
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        sent.add(options);
+        final FakeRoute? outcome = outcomes.removeAt(0);
+        if (outcome == null) {
+          handler.reject(DioException(
+            requestOptions: options,
+            type: DioExceptionType.receiveTimeout,
+          ));
+          return;
+        }
+        final Response<dynamic> response = Response<dynamic>(
+          requestOptions: options,
+          statusCode: outcome.$1,
+          data: outcome.$2,
+        );
+        if (outcome.$1 >= 400) {
+          handler.reject(DioException(
+            requestOptions: options,
+            response: response,
+            type: DioExceptionType.badResponse,
+          ));
+        } else {
+          handler.resolve(response);
+        }
+      }));
+      return dio;
+    };
+
+String? sentKey(RequestOptions options) =>
+    options.headers['Idempotency-Key'] as String?;
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -119,6 +176,152 @@ void main() {
       expect(await offline.createGuest(), GuestStartStatus.offline);
       expect(await readToken(), isNull);
       expect(GuestAccount.isGuest.value, isFalse);
+    });
+  });
+
+  group('création du compte invité : un seul invité même après un échec', () {
+    test('un nouvel essai après un délai dépassé renvoie la même clé',
+        () async {
+      final List<RequestOptions> sent = <RequestOptions>[];
+      final GuestAuthService service = GuestAuthService(
+        dio: guestApi(<FakeRoute?>[
+          null, // délai dépassé : le serveur a peut-être créé l'invité
+          (503, <String, dynamic>{'message': 'Indisponible'}),
+          guestCreated,
+        ], sent),
+      );
+
+      expect(await service.createGuest(), GuestStartStatus.offline);
+      final String? key = sentKey(sent.first);
+      expect(key, matches(RegExp(r'^[A-Za-z0-9_-]{32}$')));
+      // Enregistrée avant l'appel, gardée après l'échec.
+      expect(await readRequestKey(), key);
+
+      expect(await service.createGuest(), GuestStartStatus.failed);
+      expect(await service.createGuest(), GuestStartStatus.created);
+      expect(sent.map(sentKey), <String?>[key, key, key]);
+      // 30 s pour cet appel, au lieu des 10 s habituelles.
+      expect(sent.first.receiveTimeout, const Duration(seconds: 30));
+    });
+
+    test(
+        'la clé est effacée après un 201 ; la création suivante en prend '
+        'une nouvelle', () async {
+      final List<RequestOptions> sent = <RequestOptions>[];
+      final GuestAuthService service = GuestAuthService(
+        dio: guestApi(<FakeRoute?>[guestCreated, guestCreated], sent),
+      );
+
+      expect(await service.createGuest(), GuestStartStatus.created);
+      expect(await readToken(), 'jeton-invite');
+      expect(await readRequestKey(), isNull);
+
+      expect(await service.createGuest(), GuestStartStatus.created);
+      expect(sentKey(sent[1]), isNot(sentKey(sent[0])));
+    });
+
+    testWidgets(
+        '409 request_in_progress : « Réessaie dans un instant », clé '
+        'gardée', (tester) async {
+      final List<RequestOptions> sent = <RequestOptions>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: GuestStartActions(
+            service: GuestAuthService(
+              dio: guestApi(<FakeRoute?>[
+                (
+                  409,
+                  <String, dynamic>{
+                    'success': false,
+                    'message': 'Demande en cours',
+                    'errors': <String, dynamic>{
+                      'reason': 'request_in_progress'
+                    },
+                  },
+                ),
+              ], sent),
+            ),
+          ),
+        ),
+      ));
+
+      await tester.tap(find.byKey(const Key('play-now')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(guestInProgressMessage), findsOneWidget);
+      expect(await readRequestKey(), sentKey(sent.single));
+      expect(await readToken(), isNull);
+    });
+  });
+
+  group('invité qui se connecte à un compte existant', () {
+    const MethodChannel pathProvider =
+        MethodChannel('plugins.flutter.io/path_provider');
+    late Directory appDirectory;
+
+    setUp(() async {
+      // La connexion efface les paquets hors ligne de l'invité.
+      TestWidgetsFlutterBinding.ensureInitialized();
+      appDirectory = Directory.systemTemp.createTempSync('guest_login_');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+              pathProvider, (_) async => appDirectory.path);
+      FlutterSecureStorage.setMockInitialValues(
+        <String, String>{'auth_token': 'jeton-invite'},
+      );
+      await GuestAccount.set(true);
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, null);
+      appDirectory.deleteSync(recursive: true);
+    });
+
+    test('l’invité abandonné est fermé une fois la connexion réussie',
+        () async {
+      final List<String> calls = <String>[];
+      final GuestAuthService service = GuestAuthService(
+        dio: fakeApi(<String, FakeRoute>{
+          '/v1/auth/google': (
+            200,
+            <String, dynamic>{
+              'success': true,
+              'data': <String, dynamic>{
+                'user': <String, dynamic>{'id': 3, 'is_guest': false},
+                'token': 'jeton-compte',
+              },
+            },
+          ),
+          '/auth/logout': (200, <String, dynamic>{'success': true}),
+        }, calls: calls),
+      );
+
+      expect(await service.loginWithGoogle('id-token-google'), isTrue);
+      await pumpEventQueue();
+
+      expect(await readToken(), 'jeton-compte');
+      expect(calls, <String>[
+        'POST /v1/auth/google sans-jeton {"id_token":"id-token-google"}',
+        'POST /auth/logout jeton-invite null',
+      ]);
+    });
+
+    test('connexion refusée : l’invité reste intact', () async {
+      final List<String> calls = <String>[];
+      final GuestAuthService service = GuestAuthService(
+        dio: fakeApi(<String, FakeRoute>{
+          '/v1/auth/google': (401, <String, dynamic>{'message': 'Refusé'}),
+          '/auth/logout': (200, <String, dynamic>{'success': true}),
+        }, calls: calls),
+      );
+
+      await expectLater(service.loginWithGoogle('id-token-google'),
+          throwsA(isA<DioException>()));
+      await pumpEventQueue();
+
+      expect(await readToken(), 'jeton-invite');
+      expect(calls.where((c) => c.contains('/auth/logout')), isEmpty);
     });
   });
 

@@ -22,6 +22,25 @@ void main() {
     expect(page.lastPage, 2);
   });
 
+  test('liste vide (personne n’a de points) : rang du joueur gardé', () {
+    final page = parseLeaderboardPage(<String, dynamic>{
+      'success': true,
+      'data': <String, dynamic>{
+        'leaderboard': <String, dynamic>{
+          'data': <Map<String, dynamic>>[],
+          'current_page': 1,
+          'last_page': 1,
+        },
+        'current_user_rank': 1,
+        'weekly_points': 0,
+      },
+    }, requestedPage: 1);
+
+    expect(page.rows, isEmpty);
+    expect(page.lastPage, 1);
+    expect(page.data['current_user_rank'], 1);
+  });
+
   test('lit une pagination Laravel directement dans data', () {
     final page = parseLeaderboardPage(<String, dynamic>{
       'success': true,

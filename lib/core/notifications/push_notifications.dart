@@ -119,7 +119,7 @@ class PushNotifications {
         return '/friends';
       case 'league_season_ending':
       case 'league_season_result':
-        return '/league';
+        return '/home/league';
       case 'streak_at_risk':
         return '/home';
       default:

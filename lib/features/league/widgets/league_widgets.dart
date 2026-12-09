@@ -154,9 +154,9 @@ class _LeagueHomeCardState extends State<LeagueHomeCard> {
         child: InkWell(
           key: const Key('league-card'),
           borderRadius: BorderRadius.circular(18),
-          onTap: () => context.push(
-            guest ? '/save-account?reason=league' : '/league',
-          ),
+          onTap: () => guest
+              ? context.push('/save-account?reason=league')
+              : context.go('/home/league'),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(

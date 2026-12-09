@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/config/api_config.dart';
@@ -10,7 +14,9 @@ typedef DioFactory = Dio Function({String? authToken});
 Dio _defaultDio({String? authToken}) =>
     ApiConfig.createDio(authToken: authToken);
 
-enum GuestStartStatus { created, rateLimited, offline, failed }
+/// `inProgress` : `409 request_in_progress`, le premier envoi de la même
+/// demande n'est pas encore terminé côté serveur.
+enum GuestStartStatus { created, rateLimited, inProgress, offline, failed }
 
 enum SaveAccountStatus {
   saved,
@@ -50,14 +56,29 @@ class GuestAuthService {
 
   static const String _tokenKey = 'auth_token';
 
+  /// Clé d'idempotence de la création d'invité, gardée jusqu'à un `201`.
+  static const String guestRequestKey = 'guest_request_key';
+
+  /// Le serveur peut mettre plus de 10 s à créer l'invité.
+  static const Duration guestReceiveTimeout = Duration(seconds: 30);
+
   final DioFactory _dio;
   final FlutterSecureStorage _storage;
 
-  /// `POST /v1/auth/guest`, sans corps ni jeton.
+  /// `POST /v1/auth/guest`, sans corps ni jeton, avec l'en-tête
+  /// `Idempotency-Key`. Après un échec (délai dépassé, hors ligne, 5xx, 409),
+  /// la clé est gardée : le nouvel essai renvoie la même et le serveur rend
+  /// le même invité au lieu d'en créer un second (pendant 15 minutes).
   Future<GuestStartStatus> createGuest() async {
     try {
-      final Response<dynamic> response =
-          await _dio().post<dynamic>('/v1/auth/guest');
+      final String requestKey = await _guestRequestKey();
+      final Response<dynamic> response = await _dio().post<dynamic>(
+        '/v1/auth/guest',
+        options: Options(
+          headers: <String, String>{'Idempotency-Key': requestKey},
+          receiveTimeout: guestReceiveTimeout,
+        ),
+      );
       final dynamic data = _data(response.data);
       final dynamic token = data is Map ? data['token'] : null;
       if (response.statusCode != 201 || token is! String || token.isEmpty) {
@@ -68,13 +89,55 @@ class GuestAuthService {
       await _storage.write(key: 'onboarding_done', value: 'true');
       await _storage.delete(key: 'auth_method');
       await GuestAccount.set(true);
+      // Seulement une fois le jeton enregistré.
+      await _storage.delete(key: guestRequestKey);
       return GuestStartStatus.created;
     } on DioException catch (error) {
-      if (error.response?.statusCode == 429) {
-        return GuestStartStatus.rateLimited;
+      final int? status = error.response?.statusCode;
+      if (status == 429) return GuestStartStatus.rateLimited;
+      if (status == 409 &&
+          _reason(error.response?.data) == 'request_in_progress') {
+        return GuestStartStatus.inProgress;
       }
       if (_isNetworkError(error)) return GuestStartStatus.offline;
       return GuestStartStatus.failed;
+    }
+  }
+
+  /// Clé gardée d'un essai précédent, sinon une nouvelle, enregistrée avant
+  /// l'appel.
+  Future<String> _guestRequestKey() async {
+    final String? saved = await _storage.read(key: guestRequestKey);
+    if (saved != null && saved.isNotEmpty) return saved;
+    final String created = _randomKey();
+    await _storage.write(key: guestRequestKey, value: created);
+    return created;
+  }
+
+  static const String _keyAlphabet =
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+  /// 32 caractères parmi lettres, chiffres, `-` et `_`.
+  static String _randomKey() {
+    final Random random = Random.secure();
+    return String.fromCharCodes(List<int>.generate(
+      32,
+      (_) => _keyAlphabet.codeUnitAt(random.nextInt(_keyAlphabet.length)),
+    ));
+  }
+
+  /// `POST /auth/logout` avec le jeton d'un invité abandonné, une fois la
+  /// connexion à un autre compte réussie : le serveur supprime cet invité.
+  /// Jamais avant la réussite de la connexion. Un échec est sans conséquence.
+  static Future<void> closeAbandonedGuest(
+    String? guestToken, {
+    DioFactory dio = _defaultDio,
+  }) async {
+    if (guestToken == null || guestToken.isEmpty) return;
+    try {
+      await dio(authToken: guestToken).post<dynamic>('/auth/logout');
+    } catch (error) {
+      debugPrint('GUEST LOGOUT ERROR: $error');
     }
   }
 
@@ -159,6 +222,9 @@ class GuestAuthService {
   /// Compte déjà existant : connexion Google (`POST /v1/auth/google`), puis
   /// le nouveau jeton remplace celui de l'invité. `true` si connecté.
   Future<bool> loginWithGoogle(String idToken) async {
+    // Gardé jusqu'à la réussite de la connexion, puis fermé côté serveur.
+    final String? guestToken =
+        GuestAccount.isGuest.value ? await _storage.read(key: _tokenKey) : null;
     final Response<dynamic> response = await _dio()
         .post<dynamic>('/v1/auth/google', data: {'id_token': idToken});
     final dynamic data = _data(response.data);
@@ -170,6 +236,7 @@ class GuestAuthService {
     await AccountSession.saveAuthMethod(AuthMethod.google);
     await GuestAccount.set(false);
     await GuestAccount.updateFromUser(data is Map ? data['user'] : null);
+    unawaited(closeAbandonedGuest(guestToken, dio: _dio));
     return true;
   }
 

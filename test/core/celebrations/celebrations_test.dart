@@ -71,12 +71,12 @@ void main() {
     expect(
       PushNotifications.targetForData(
           <String, dynamic>{'type': 'league_season_ending'}),
-      '/league',
+      '/home/league',
     );
     expect(
       PushNotifications.targetForData(
           <String, dynamic>{'type': 'league_season_result'}),
-      '/league',
+      '/home/league',
     );
     expect(
       PushNotifications.targetForData(

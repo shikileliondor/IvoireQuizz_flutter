@@ -45,12 +45,18 @@ bool isGuestOnlyBlocked(String location) => location.startsWith('/challenge/');
 
 const String _saveForFriendsLocation = '/save-account?reason=friends';
 
+/// Page Ligue, dans l'onglet Accueil.
+const String leagueLocation = '/home/league';
+
+bool isLeaguePath(String path) =>
+    path.startsWith('/league') || path.startsWith(leagueLocation);
+
 /// Campagne ou Ligue masquée depuis l'admin : plus accessible (lien,
 /// notification, « Rejouer »). Une partie de Campagne commencée peut se
 /// terminer.
 String? campaignRedirect(String path) {
   if (!AppFeatures.campaignEnabled.value && path == '/campaign') return '/home';
-  if (!AppFeatures.leagueEnabled.value && path.startsWith('/league')) {
+  if (!AppFeatures.leagueEnabled.value && isLeaguePath(path)) {
     return '/home';
   }
   return null;
@@ -61,7 +67,7 @@ String? campaignRedirect(String path) {
 String? guestRedirect(String path) {
   if (!GuestAccount.isGuest.value) return null;
   // La Ligue demande un compte sauvegardé.
-  if (path.startsWith('/league')) return '/save-account?reason=league';
+  if (isLeaguePath(path)) return '/save-account?reason=league';
   return isGuestOnlyBlocked(path) ? _saveForFriendsLocation : null;
 }
 
@@ -178,6 +184,12 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
                       );
                     },
                   ),
+                  // Dans l'onglet Accueil : la barre du bas reste visible.
+                  GoRoute(
+                    path: 'league',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const LeagueScreen(),
+                  ),
                 ],
               ),
             ],
@@ -278,8 +290,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
       ),
       GoRoute(
         path: '/league',
-        builder: (BuildContext context, GoRouterState state) =>
-            const LeagueScreen(),
+        redirect: (BuildContext context, GoRouterState state) => leagueLocation,
       ),
       GoRoute(
         path: '/league/play',

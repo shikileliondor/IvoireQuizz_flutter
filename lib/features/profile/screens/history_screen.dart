@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../utils/game_history.dart';
+
+/// Parties classiques et parties de Ligue, déjà fusionnées et triées par
+/// date. Aucune ligne n'ouvre de détail.
 class HistoryScreen extends StatelessWidget {
   const HistoryScreen({required this.sessions, super.key});
 
@@ -23,28 +27,30 @@ class HistoryScreen extends StatelessWidget {
               separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final session = sessions[index];
+                final bool league = isLeagueHistoryEntry(session);
                 final category = session['category'];
                 final name =
                     category is Map ? category['name']?.toString() : null;
                 final mode = session['mode']?.toString();
-                final title = name ??
-                    (mode == 'daily_challenge'
-                        ? 'Questions du jour'
-                        : 'Quiz mixte');
+                final title = league
+                    ? 'Ligue'
+                    : name ??
+                        (mode == 'daily_challenge'
+                            ? 'Questions du jour'
+                            : 'Quiz mixte');
                 final correct = session['correct_answers'] ?? 0;
                 final total = session['total_questions'] ?? 10;
-                final points = session['total_score'] ??
-                    session['points_earned'] ??
-                    session['score'] ??
-                    0;
-                final date = (session['completed_at'] ?? session['created_at'])
-                    ?.toString();
+                final points = historyPoints(session);
+                final date = historyDate(session);
                 return Card(
                   child: ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFFFF3E8),
-                      child:
-                          Icon(Icons.quiz_outlined, color: Color(0xFFF77F00)),
+                    leading: CircleAvatar(
+                      backgroundColor: const Color(0xFFFFF3E8),
+                      child: Icon(
+                          league
+                              ? Icons.emoji_events_outlined
+                              : Icons.quiz_outlined,
+                          color: const Color(0xFFF77F00)),
                     ),
                     title: Text(title,
                         style: GoogleFonts.nunito(fontWeight: FontWeight.w800)),

@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/config/api_config.dart';
 import '../../auth/data/guest_auth_service.dart' show DioFactory;
+import '../../quiz/models/quiz_runtime.dart' show QuizHelperConfig;
 
 Dio _defaultDio({String? authToken}) =>
     ApiConfig.createDio(authToken: authToken);
@@ -182,6 +183,7 @@ class LeagueQuestion {
     required this.text,
     required this.options,
     this.imageUrl,
+    this.hasHint = false,
   });
 
   factory LeagueQuestion.fromJson(Object? json) {
@@ -192,6 +194,7 @@ class LeagueQuestion {
       id: _int(map['id']),
       text: map['text']?.toString() ?? '',
       imageUrl: image.isEmpty ? null : image,
+      hasHint: map['has_hint'] == true,
       options: options is List
           ? options.map((Object? option) {
               final Map<String, dynamic> o = _map(option);
@@ -205,30 +208,126 @@ class LeagueQuestion {
   final String text;
   final String? imageUrl;
   final List<LeagueOption> options;
+
+  /// Chrono partagé : un indice existe pour cette question.
+  final bool hasHint;
 }
+
+/// Aides d'une partie de Ligue (chrono partagé seulement), même format que
+/// les autres modes : `{hint, skip, pause_on_hint, pause_seconds}`.
+class LeagueHelpers {
+  const LeagueHelpers({
+    this.hint = const QuizHelperConfig(),
+    this.skip = const QuizHelperConfig(),
+    this.pauseOnHint = false,
+    this.pauseSeconds = 0,
+  });
+
+  factory LeagueHelpers.fromJson(Object? json) {
+    final Map<String, dynamic> map = _map(json);
+    return LeagueHelpers(
+      hint: QuizHelperConfig.fromJson(map['hint']),
+      skip: QuizHelperConfig.fromJson(map['skip']),
+      pauseOnHint: map['pause_on_hint'] == true,
+      pauseSeconds: _int(map['pause_seconds']),
+    );
+  }
+
+  /// Indice payant ; le chrono s'arrête [pauseSeconds] s pendant la lecture.
+  final QuizHelperConfig hint;
+
+  /// « Passer et revenir » : gratuit, sans appel serveur.
+  final QuizHelperConfig skip;
+  final bool pauseOnHint;
+  final int pauseSeconds;
+}
+
+/// Réponse de `POST …/questions/{question}/hint`.
+class LeagueHintResult {
+  const LeagueHintResult({
+    required this.hint,
+    required this.cost,
+    required this.pauseSeconds,
+    this.coinsBalance,
+  });
+
+  factory LeagueHintResult.fromJson(Object? json) {
+    final Map<String, dynamic> data = _map(json);
+    return LeagueHintResult(
+      hint: data['hint']?.toString() ?? '',
+      cost: _int(data['cost']),
+      coinsBalance: _intOrNull(data['coins_balance']),
+      pauseSeconds: _int(data['pause_seconds']),
+    );
+  }
+
+  final String hint;
+  final int cost;
+  final int? coinsBalance;
+  final int pauseSeconds;
+}
+
+/// Chrono d'une saison de Ligue.
+/// - [perQuestion] : 10 s par question, bonus de rapidité (ancien mode).
+/// - [shared] : un seul chrono pour la partie ; départ [LeagueGame.startSeconds],
+///   +[LeagueGame.bonusSeconds] par bonne réponse, bonus de temps à la fin.
+enum LeagueTimer { perQuestion, shared }
+
+LeagueTimer _timer(Object? value) =>
+    value == 'shared' ? LeagueTimer.shared : LeagueTimer.perQuestion;
 
 class LeagueGame {
   const LeagueGame({
     required this.gameId,
     required this.secondsPerQuestion,
     required this.questions,
+    this.timer = LeagueTimer.perQuestion,
+    this.startSeconds = 10,
+    this.bonusSeconds = 5,
+    this.pointsPerCorrect = 10,
+    this.pointsPerSecond = 1,
+    this.helpers = const LeagueHelpers(),
+    this.coinsBalance,
   });
 
   factory LeagueGame.fromJson(Object? json) {
     final Map<String, dynamic> data = _map(json);
     final Object? questions = data['questions'];
+    final int secondsPerQuestion =
+        _intOrNull(data['seconds_per_question']) ?? 10;
     return LeagueGame(
       gameId: _int(data['game_id']),
-      secondsPerQuestion: _intOrNull(data['seconds_per_question']) ?? 10,
+      secondsPerQuestion: secondsPerQuestion,
       questions: questions is List
           ? questions.map(LeagueQuestion.fromJson).toList()
           : const <LeagueQuestion>[],
+      // Sans `timer` (API pas encore à jour) : ancien mode.
+      timer: _timer(data['timer']),
+      startSeconds: _intOrNull(data['start_seconds']) ?? secondsPerQuestion,
+      bonusSeconds: _intOrNull(data['bonus_seconds']) ?? 5,
+      pointsPerCorrect: _intOrNull(data['points_per_correct']) ?? 10,
+      pointsPerSecond: _intOrNull(data['points_per_second']) ?? 1,
+      helpers: LeagueHelpers.fromJson(data['helpers']),
+      coinsBalance: _intOrNull(data['coins_balance']),
     );
   }
 
   final int gameId;
+
+  /// Temps par question ; en mode partagé, temps de départ.
   final int secondsPerQuestion;
   final List<LeagueQuestion> questions;
+  final LeagueTimer timer;
+  final int startSeconds;
+  final int bonusSeconds;
+  final int pointsPerCorrect;
+  final int pointsPerSecond;
+
+  /// Ancien chrono : aucune aide.
+  final LeagueHelpers helpers;
+
+  /// Solde de pièces, s'il est envoyé.
+  final int? coinsBalance;
 }
 
 class LeagueAnswerResult {
@@ -236,6 +335,9 @@ class LeagueAnswerResult {
     required this.isCorrect,
     required this.correctOptionId,
     required this.pointsEarned,
+    this.secondsAdded = 0,
+    this.remainingMs,
+    this.timeOver = false,
   });
 
   factory LeagueAnswerResult.fromJson(Object? json) {
@@ -244,12 +346,73 @@ class LeagueAnswerResult {
       isCorrect: data['is_correct'] == true,
       correctOptionId: _intOrNull(data['correct_option_id']),
       pointsEarned: _int(data['points_earned']),
+      secondsAdded: _int(data['seconds_added']),
+      remainingMs: _intOrNull(data['remaining_ms']),
+      timeOver: data['time_over'] == true,
     );
   }
 
   final bool isCorrect;
   final int? correctOptionId;
   final int pointsEarned;
+
+  /// Mode partagé : secondes ajoutées au chrono (bonne réponse).
+  final int secondsAdded;
+
+  /// Mode partagé : temps restant selon le serveur, après cette réponse.
+  final int? remainingMs;
+
+  /// Mode partagé : chrono à 0, plus rien ne rapporte.
+  final bool timeOver;
+}
+
+/// Une question du récapitulatif de fin de partie.
+class LeagueRecapItem {
+  const LeagueRecapItem({
+    required this.questionId,
+    required this.text,
+    required this.answered,
+    required this.isCorrect,
+    required this.points,
+    this.imageUrl,
+    this.yourOption,
+    this.correctOption,
+    this.hintUsed = false,
+  });
+
+  factory LeagueRecapItem.fromJson(Object? json) {
+    final Map<String, dynamic> map = _map(json);
+    final String image = map['image_url']?.toString() ?? '';
+    return LeagueRecapItem(
+      questionId: _int(map['question_id']),
+      text: map['text']?.toString() ?? '',
+      imageUrl: image.isEmpty ? null : image,
+      answered: map['answered'] == true,
+      isCorrect: map['is_correct'] == true,
+      points: _int(map['points']),
+      yourOption: _option(map['your_option']),
+      correctOption: _option(map['correct_option']),
+      hintUsed: map['hint_used'] == true,
+    );
+  }
+
+  static LeagueOption? _option(Object? json) {
+    if (json is! Map) return null;
+    final Map<String, dynamic> option = _map(json);
+    return LeagueOption(_int(option['id']), option['text']?.toString() ?? '');
+  }
+
+  final int questionId;
+  final String text;
+  final String? imageUrl;
+  final bool answered;
+  final bool isCorrect;
+  final int points;
+
+  /// `null` si le joueur n'a pas répondu.
+  final LeagueOption? yourOption;
+  final LeagueOption? correctOption;
+  final bool hintUsed;
 }
 
 class LeagueGameResult {
@@ -261,10 +424,15 @@ class LeagueGameResult {
     this.rankBefore,
     this.rankAfter,
     this.groupSize,
+    this.timer = LeagueTimer.perQuestion,
+    this.timeBonusPoints = 0,
+    this.remainingSeconds,
+    this.recap = const <LeagueRecapItem>[],
   });
 
   factory LeagueGameResult.fromJson(Object? json) {
     final Map<String, dynamic> data = _map(json);
+    final Object? recap = data['recap'];
     return LeagueGameResult(
       correctAnswers: _int(data['correct_answers']),
       totalQuestions: _int(data['total_questions']),
@@ -273,16 +441,34 @@ class LeagueGameResult {
       rankBefore: _intOrNull(data['rank_before']),
       rankAfter: _intOrNull(data['rank_after']),
       groupSize: _intOrNull(data['group_size']),
+      timer: _timer(data['timer']),
+      timeBonusPoints: _int(data['time_bonus_points']),
+      remainingSeconds: _intOrNull(data['remaining_seconds']),
+      recap: recap is List
+          ? recap.map(LeagueRecapItem.fromJson).toList()
+          : const <LeagueRecapItem>[],
     );
   }
 
   final int correctAnswers;
   final int totalQuestions;
+
+  /// Bonus de temps compris.
   final int leaguePoints;
   final int totalPoints;
   final int? rankBefore;
   final int? rankAfter;
   final int? groupSize;
+  final LeagueTimer timer;
+
+  /// Mode partagé : points du temps restant, déjà dans [leaguePoints].
+  final int timeBonusPoints;
+
+  /// Mode partagé : secondes restantes à la fin ; `null` en ancien mode.
+  final int? remainingSeconds;
+
+  /// Une entrée par question, dans l'ordre.
+  final List<LeagueRecapItem> recap;
 }
 
 /// Appels du mode Ligue. Le serveur vérifie les réponses et les temps.
@@ -311,6 +497,14 @@ class LeagueApi {
     return LeagueGame.fromJson(_map(response.data)['data']);
   }
 
+  /// Mode partagé : la 1re question s'affiche, le chrono serveur part.
+  /// Rend le temps restant selon le serveur (`remaining_ms`).
+  Future<int?> ready(int gameId) async {
+    final Response<dynamic> response =
+        await (await _client()).post<dynamic>('/v1/league/games/$gameId/ready');
+    return _intOrNull(_map(_map(response.data)['data'])['remaining_ms']);
+  }
+
   Future<LeagueAnswerResult> answer({
     required int gameId,
     required int questionId,
@@ -328,6 +522,17 @@ class LeagueApi {
     return LeagueAnswerResult.fromJson(_map(response.data)['data']);
   }
 
+  /// Achète l'indice d'une question (chrono partagé).
+  Future<LeagueHintResult> buyHint({
+    required int gameId,
+    required int questionId,
+  }) async {
+    final Response<dynamic> response = await (await _client()).post<dynamic>(
+      '/v1/league/games/$gameId/questions/$questionId/hint',
+    );
+    return LeagueHintResult.fromJson(_map(response.data)['data']);
+  }
+
   Future<LeagueGameResult> finish(int gameId) async {
     final Response<dynamic> response = await (await _client())
         .post<dynamic>('/v1/league/games/$gameId/finish');
@@ -338,16 +543,38 @@ class LeagueApi {
 /// Message à afficher pour une erreur d'un appel de Ligue.
 String leagueErrorMessage(Object error) {
   if (error is DioException) {
-    final Object? body = error.response?.data;
-    final Object? errors = body is Map ? body['errors'] : null;
-    final Object? reason = errors is Map ? errors['reason'] : null;
-    if (reason == 'league_disabled') {
+    if (leagueErrorReason(error) == 'league_disabled') {
       return 'La Ligue n’est pas disponible pour le moment.';
     }
     if (error.response == null) return 'Connexion requise pour jouer en Ligue.';
   }
   return 'Impossible de charger la Ligue. Réessaie.';
 }
+
+/// `errors.reason` d'une erreur d'appel, s'il y en a un.
+String? leagueErrorReason(Object error) {
+  if (error is! DioException) return null;
+  final Object? body = error.response?.data;
+  final Object? errors = body is Map ? body['errors'] : null;
+  final Object? reason = errors is Map ? errors['reason'] : null;
+  return reason?.toString();
+}
+
+/// Pas assez de pièces pour un indice.
+String leagueNoCoinsMessage(int price) => 'Pas assez de pièces : un indice '
+    'coûte $price pièces. Gagne-en en terminant des parties.';
+
+/// Message à afficher quand l'achat d'un indice échoue.
+String leagueHintErrorMessage(Object error, {required int price}) =>
+    switch (leagueErrorReason(error)) {
+      'insufficient_coins' => leagueNoCoinsMessage(price),
+      'no_hint' => 'Pas d’indice pour cette question.',
+      'hint_already_used' => 'Indice déjà utilisé pour cette question.',
+      'hint_unavailable' => 'Les indices ne sont pas disponibles.',
+      'already_answered' => 'Tu as déjà répondu à cette question.',
+      'time_over' || 'game_finished' => 'Temps écoulé.',
+      _ => 'Indice indisponible pour le moment. Réessaie.',
+    };
 
 /// « fin dans 3 j 4 h », « fin dans 5 h », « fin dans 12 min ».
 String leagueEndsIn(DateTime? endsAt, DateTime now) {

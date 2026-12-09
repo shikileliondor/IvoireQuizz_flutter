@@ -11,6 +11,9 @@ import '../data/guest_auth_service.dart';
 const Color _orange = Color(0xFFF77F00);
 const Color _textGray = Color(0xFF6B7280);
 
+/// `409 request_in_progress` : le premier envoi n'est pas encore terminé.
+const String guestInProgressMessage = 'Réessaie dans un instant';
+
 /// Premier lancement sans jeton : « Jouer maintenant » ou « J'ai déjà un
 /// compte ».
 class WelcomeScreen extends StatelessWidget {
@@ -96,6 +99,8 @@ class _GuestStartActionsState extends State<GuestStartActions> {
         return;
       case GuestStartStatus.rateLimited:
         _error = 'Réessaie dans un moment';
+      case GuestStartStatus.inProgress:
+        _error = guestInProgressMessage;
       case GuestStartStatus.offline:
         _error = 'Connexion requise pour ta première partie';
       case GuestStartStatus.failed:

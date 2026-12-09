@@ -32,6 +32,11 @@ du serveur de production (octobre 2026).
 | GET | `/quiz/questions` | Quiz |
 | POST | `/sessions` | Quiz (fin de partie) |
 | GET | `/sessions` | Accueil (dernière partie), Profil (historique) |
+| GET | `/v1/league/games` | Profil (historique, parties de Ligue) |
+| POST | `/v1/league/games` | Ligue (départ d'une partie) |
+| POST | `/v1/league/games/{id}/ready` | Ligue (chrono partagé : 1re question affichée) |
+| POST | `/v1/league/games/{id}/answers` | Ligue |
+| POST | `/v1/league/games/{id}/finish` | Ligue (score, rang, récapitulatif) |
 | GET | `/profile/stats` | Profil |
 | GET | `/achievements` | Profil |
 | GET | `/friends` | Amis, Classement |
@@ -200,6 +205,13 @@ ci-dessus.
 - `GET /achievements` : `data.badges` et `data.objectives`. Chaque objectif a
   un nom, une progression et une cible.
 - `GET /friends/invite` : `data.message`, texte d'invitation prêt à partager.
+- `GET /v1/me` : le code ami est lu dans `data.friend_code` (ou dans
+  `data.user.friend_code`).
+- `GET /v1/league/games?per_page=15` : `data.games`, parties de Ligue
+  (`game_id`, `finished_at`, `correct_answers`, `total_questions`,
+  `total_points`…). Absentes de `GET /sessions`, elles sont fusionnées dans
+  l'historique, triées par date, avec le libellé « Ligue ». Elles n'ont pas
+  d'écran de détail : `game_id` n'est pas un id de session.
 
 ## Amis
 
@@ -218,8 +230,64 @@ Nom affiché : `pseudo`, sinon le premier mot de `name`, `full_name`,
 
 - `GET /leaderboard/global?page=n` et `GET /leaderboard/weekly?page=n` :
   paginés ; le bouton « Charger plus de joueurs » demande la page suivante.
+  Seuls les joueurs avec des points sont listés : la liste peut être vide
+  (lundi matin pour la semaine). `data.current_score` (Général) = points de
+  tous les modes, affichés « Score total ». À 0 point, `current_user_rank`
+  vaut « nombre de classés + 1 » : l'app affiche alors « non classé ».
 - `GET /leaderboard/friends` : si la liste est vide, l'app se rabat sur
   `GET /friends` et trie elle-même par score.
+
+## Ligue : deux chronos
+
+`POST /v1/league/games` donne `timer` : `per_question` (10 s par question,
+bonus de rapidité ; le joueur attend chaque verdict) ou `shared` (un seul
+chrono pour la partie). Sans `timer`, l'app suit l'ancien mode.
+
+Chrono partagé (`start_seconds`, `bonus_seconds`, `points_per_correct`,
+`points_per_second`) — [`league_game_screen.dart`](../lib/features/league/screens/league_game_screen.dart),
+[`league_shared_timer.dart`](../lib/features/league/data/league_shared_timer.dart) :
+
+- images préchargées pendant un 3-2-1 (15 s au plus), puis
+  `POST …/ready` quand la 1re question s'affiche : le chrono part. `ready` est
+  en tête de la file des réponses (la 1re réponse part après lui) et réessayé
+  deux fois en cas de coupure ou d'erreur 5xx ; sans lui, le serveur compte
+  depuis le départ de la partie, préchargement compris ;
+- le joueur enchaîne sans attendre : les réponses partent dans une file, une à
+  la fois, dans l'ordre, avec `time_ms` = temps passé sur cette question
+  (affichage → tap). Le serveur retire max(Σ `time_ms`, temps mesuré depuis
+  le départ − 5 s) : un retard de file de quelques secondes ne coûte rien ;
+- chaque verdict affiche ✓/✗ dans les pastilles du haut et « +5 s », et recale
+  le chrono sur `remaining_ms` moins le temps écoulé depuis l'envoi ;
+- chrono local à 0 : saisie arrêtée, verdicts attendus. Si le serveur rend du
+  temps (bonne réponse jugée après le 0 local), la partie reprend ; sinon, ou
+  sur `time_over`, ou après la dernière réponse : `POST …/finish` ;
+- `…/finish` rend `time_bonus_points` (déjà dans `league_points`),
+  `remaining_seconds` et `recap[]`, affiché sous le score (« Tes réponses »),
+  avec un badge « indice » si `hint_used`.
+
+### Aides en Ligue (chrono partagé seulement)
+
+`POST /v1/league/games` donne `helpers` (`{hint, skip, pause_on_hint,
+pause_seconds}`, même format que les autres modes), `has_hint` par question et
+`coins_balance` (solde au départ : affiché, et achat refusé sans appel s'il est
+inférieur au prix). Ancien chrono : aucune aide.
+
+- **Passer** (gratuit, bouton si `helpers.skip.available`) : aucun appel
+  serveur. La question repart en fin de liste et revient s'il reste du temps ;
+  le chrono continue. Son `time_ms` cumule tous ses passages. Les réponses
+  partent dans l'ordre où le joueur répond. Bouton grisé s'il ne reste qu'une
+  question.
+- **Indice** (payant, bouton si `helpers.hint.available`, `has_hint` et pas
+  encore acheté) : `POST /v1/league/games/{game}/questions/{question}/hint`,
+  envoyé après `ready`. `200` → `{hint, cost, coins_balance, pause_seconds}` :
+  texte affiché, solde mis à jour, chrono local en pause `pause_seconds` à
+  partir de la réception, ou jusqu'à la réponse (ou « Passer ») si plus tôt.
+  `time_ms` = temps à l'écran − pause prise. Une réponse donnée pendant l'achat
+  attend sa fin (réussite ou échec) avant de partir, sinon `already_answered`.
+- Erreurs (`errors.reason`) : `no_hint` ou `hint_already_used` → bouton retiré
+  pour la question ; `hint_unavailable` → indices retirés pour la partie ;
+  `insufficient_coins` (422) → « Pas assez de pièces… » ; `time_over` ou
+  `game_finished` → chrono local mis à 0, fin de partie comme d'habitude.
 
 ## Défis
 

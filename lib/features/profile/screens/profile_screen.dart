@@ -14,6 +14,7 @@ import '../../account/guest_account.dart';
 import '../../account/sign_out.dart';
 import '../../offline/offline_coordinator.dart';
 import '../../../core/user/player_name.dart';
+import '../utils/game_history.dart';
 import '../widgets/profile_menu.dart';
 
 const _orange = Color(0xFFF77F00);
@@ -34,6 +35,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Map<String, dynamic>? _user;
   Map<String, dynamic>? _stats;
   List<Map<String, dynamic>> _recentSessions = [];
+  List<Map<String, dynamic>> _leagueGames = [];
   List<Map<String, dynamic>> _badges = [];
   List<Map<String, dynamic>> _objectives = [];
   bool _isLoading = true;
@@ -111,6 +113,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           final dynamic rawUser =
               userData['user'] is Map ? userData['user'] : userData;
           _user = Map<String, dynamic>.from(rawUser as Map);
+          // `data.friend_code` peut être à côté de `data.user`.
+          _user!['friend_code'] ??= userData['friend_code'];
         }
         _isLoading = false;
         _loadDataFuture = null;
@@ -121,6 +125,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       // updates the screen when its own request completes.
       _loadStats(dio);
       _loadRecentSessions(dio);
+      _loadLeagueGames(dio);
       _loadAchievements(dio);
     } on DioException catch (e) {
       debugPrint('ERREUR PROFIL: $e');
@@ -161,6 +166,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
           .toList();
     });
   }
+
+  /// Parties de Ligue, absentes de `/sessions` alors que « Parties » les
+  /// compte. Servi même si la Ligue est désactivée ; sans réponse (404 tant
+  /// que l'API n'est pas déployée), l'historique garde les autres parties.
+  Future<void> _loadLeagueGames(Dio dio) async {
+    final data = await _getOptionalProfileData(
+        dio, '$leagueGamesPath?per_page=$leagueGamesPerPage');
+    if (!mounted || data is! Map) return;
+    setState(() => _leagueGames = parseLeagueGames(data));
+  }
+
+  List<Map<String, dynamic>> get _gameHistory =>
+      mergeGameHistory(_recentSessions, _leagueGames);
 
   Future<void> _loadAchievements(Dio dio) async {
     final data = await _getOptionalProfileData(dio, '/achievements');
@@ -526,6 +544,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       );
 
+  static String _historySubtitle(int count) => switch (count) {
+        0 => 'Aucune partie pour l’instant',
+        1 => '1 partie récente',
+        _ => '$count parties récentes',
+      };
+
   // ── Groupes de la page principale ─────────────────────────────
   // La page reste courte : chaque ligne ouvre une petite vue (feuille du
   // bas) ou un écran dédié.
@@ -536,10 +560,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ProfileMenuTile(
             icon: Icons.history_rounded,
             title: 'Historique des parties',
-            subtitle: _recentSessions.isEmpty
-                ? 'Aucune partie pour l’instant'
-                : '${_recentSessions.length} parties récentes',
-            onTap: () => context.push('/history', extra: _recentSessions),
+            subtitle: _historySubtitle(_gameHistory.length),
+            onTap: () => context.push('/history', extra: _gameHistory),
           ),
           ProfileMenuTile(
             icon: Icons.emoji_events_outlined,

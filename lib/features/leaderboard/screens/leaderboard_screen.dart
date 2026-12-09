@@ -518,8 +518,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
 
   Widget _buildHeader(BuildContext context) {
     final bool isWeekly = _tabController.index == 1;
-    final int? rank = isWeekly ? _weeklyUserRank : _currentUserRank;
     final int? points = isWeekly ? _weeklyPoints : _currentScore;
+    // À 0 point, le serveur rend « nombre de classés + 1 » (égalité) : le
+    // joueur n'est pas dans la liste, on l'affiche non classé.
+    final int? rank =
+        points == 0 ? null : (isWeekly ? _weeklyUserRank : _currentUserRank);
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
       child: Column(
@@ -573,7 +576,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                   ),
                   if (points != null)
                     Text(
-                      '${isWeekly ? 'Points cette semaine' : 'Meilleur score campagne'}: $points pts',
+                      // Général : points de tous les modes, toutes semaines.
+                      '${isWeekly ? 'Points cette semaine' : 'Score total'}: $points pts',
                       style: GoogleFonts.nunito(fontSize: 12, color: _textGray),
                     ),
                   if (isWeekly && (_weekStart != null || _weekEnd != null))
@@ -637,11 +641,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     }
 
     if (_globalList.isEmpty) {
-      return Center(
-        child: Text(
-          'Aucun joueur pour l\'instant',
-          style: GoogleFonts.nunito(color: _textGray),
-        ),
+      return _buildEmptyRanking(
+        'Aucun joueur classé pour l’instant.\n'
+        'Gagne des points pour entrer au classement.',
+        _loadGlobal,
       );
     }
 
@@ -679,9 +682,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
       return _buildRankingError(_weeklyError!, _loadWeekly);
     }
     if (_weeklyList.isEmpty) {
-      return Center(
-        child: Text('Aucun joueur cette semaine',
-            style: GoogleFonts.nunito(color: _textGray)),
+      return _buildEmptyRanking(
+        'Personne n’a encore marqué de points cette semaine.\n'
+        'Joue une partie pour prendre la tête !',
+        _loadWeekly,
       );
     }
     return RefreshIndicator(
@@ -702,6 +706,29 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             index: index,
           );
         },
+      ),
+    );
+  }
+
+  /// Seuls les joueurs avec des points sont classés : la liste peut être vide
+  /// (lundi matin pour la semaine). Tirer vers le bas recharge.
+  Widget _buildEmptyRanking(String message, Future<void> Function() refresh) {
+    return RefreshIndicator(
+      color: _orange,
+      onRefresh: refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(32, 64, 32, 32),
+        children: <Widget>[
+          const Icon(Icons.leaderboard_outlined, size: 56, color: _neutral),
+          const SizedBox(height: 16),
+          Text(
+            message,
+            key: const Key('empty-ranking'),
+            textAlign: TextAlign.center,
+            style: GoogleFonts.nunito(color: _textGray, fontSize: 14),
+          ),
+        ],
       ),
     );
   }
