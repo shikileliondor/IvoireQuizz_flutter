@@ -273,7 +273,7 @@ class _MoreHelpCard extends StatelessWidget {
               trailing: const Icon(Icons.open_in_new_rounded, size: 18),
               onTap: () => openExternalLink(
                 context,
-                LegalLinks.supportMail('Aide IvoireQuizz'),
+                LegalLinks.supportMail('Aide IvoireQuiz'),
               ),
             ),
           ListTile(

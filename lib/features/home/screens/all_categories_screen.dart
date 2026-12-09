@@ -22,7 +22,6 @@ class AllCategoriesScreen extends StatefulWidget {
 
 class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
   final TextEditingController _searchController = TextEditingController();
-  bool _onlyPlayable = false;
 
   @override
   void dispose() {
@@ -35,8 +34,7 @@ class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
     final query = _searchController.text.trim().toLowerCase();
     final filtered = widget.categories.where((category) {
       final name = (category['name'] ?? '').toString().toLowerCase();
-      final count = (category['questions_count'] as num?)?.toInt() ?? 0;
-      return name.contains(query) && (!_onlyPlayable || count >= 10);
+      return name.contains(query);
     }).toList();
     return Scaffold(
       backgroundColor: Colors.white,
@@ -71,7 +69,7 @@ class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
             )
           : Column(children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
                 child: TextField(
                   controller: _searchController,
                   onChanged: (_) => setState(() {}),
@@ -82,17 +80,6 @@ class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
                         borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(children: [
-                  FilterChip(
-                    label: const Text('10 questions ou plus'),
-                    selected: _onlyPlayable,
-                    onSelected: (value) =>
-                        setState(() => _onlyPlayable = value),
-                  ),
-                ]),
               ),
               Expanded(
                   child: filtered.isEmpty

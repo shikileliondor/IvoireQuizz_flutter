@@ -302,7 +302,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         friendCode == null || friendCode.isEmpty || friendCode == '------'
             ? ''
             : '\nMon code ami : $friendCode';
-    return 'Rejoins-moi sur IvoireQuizz, le quiz de culture ivoirienne !'
+    return 'Rejoins-moi sur IvoireQuiz, le quiz de culture ivoirienne !'
         '\nJe suis $player.$code';
   }
 
@@ -311,12 +311,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       message = await _getInviteMessage();
       await SharePlus.instance.share(
-        ShareParams(text: message, title: 'Découvre IvoireQuizz'),
+        ShareParams(text: message, title: 'Découvre IvoireQuiz'),
       );
     } catch (_) {
       if (!mounted) return;
       final text = message ??
-          'Rejoins-moi sur IvoireQuizz, le quiz de culture ivoirienne !';
+          'Rejoins-moi sur IvoireQuiz, le quiz de culture ivoirienne !';
       await Clipboard.setData(ClipboardData(text: text));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

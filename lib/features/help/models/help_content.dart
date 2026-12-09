@@ -43,7 +43,7 @@ const List<HelpSection> helpSections = <HelpSection>[
     items: <HelpItem>[
       HelpItem(
         'Le jeu',
-        'IvoireQuizz te pose des questions sur la Côte d’Ivoire : histoire, '
+        'IvoireQuiz te pose des questions sur la Côte d’Ivoire : histoire, '
             'géographie, culture, personnalités, entreprises… Réponds juste et '
             'vite pour marquer des points, gagner des pièces et grimper au '
             'classement.',

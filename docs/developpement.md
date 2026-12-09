@@ -173,7 +173,7 @@ réinitialisée par le support Google, mais cela prend plusieurs jours.
   après la première publication. `google-services.json` doit contenir une app
   Firebase avec ce même package, sinon la compilation échoue.
 - **Nom affiché** : `android:label` dans `AndroidManifest.xml` (« IvoireQuiz »).
-- **Version** : `version:` dans `pubspec.yaml` (`1.0.0+1`). Augmenter le
+- **Version** : `version:` dans `pubspec.yaml` (`1.0.0+2`). Augmenter le
   nombre après `+` à chaque envoi sur le Play Store.
 - **Journaux** : `debugPrint` est désactivé en release (`main.dart`).
 - **HTTP en clair** : autorisé uniquement en debug

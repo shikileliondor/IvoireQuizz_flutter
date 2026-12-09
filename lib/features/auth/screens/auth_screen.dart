@@ -346,7 +346,7 @@ class _AuthScreenState extends State<AuthScreen>
       return 'Impossible de joindre le serveur. Vérifiez votre connexion '
           'internet puis réessayez.';
     }
-    return 'La connexion à IvoireQuizz a échoué. Réessayez.';
+    return 'La connexion à IvoireQuiz a échoué. Réessayez.';
   }
 
   @override
